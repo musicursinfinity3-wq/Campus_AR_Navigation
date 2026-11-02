@@ -106,3 +106,102 @@
 - [ ] **New Map Alignment**: New map recorded on a phone lines up with a real walk.
 - [ ] **Stale Yaw**: No stale GPS yaw after a QR scan.
 - [ ] **Node Uniqueness**: Node ID uniqueness.
+
+---
+
+## Phase 3: Field-Ready Navigation
+
+### Step 9: Field Baseline & Telemetry (do first)
+- [ ] 9.1 **NavTelemetryLogger (new script)**: In `UNITY_EDITOR || DEVELOPMENT_BUILD` only, write a CSV log to `persistentDataPath` once per second with: time, GPS lat/lon/accuracy, compass heading + accuracy, camera position/yaw, MapRoot position/yaw, ARSession state, route segment index, distance to the route, and events (GPS snap, QR snap, yaw correction, arrival, off-route).
+- [ ] 9.2 **Pilot route**: Record one real route of about 300 m (e.g. Main Gate → Admin → Library) with 2–3 QR anchors, then bundle it.
+- [ ] 9.3 **Acceptance criteria** (the app's passing grade; record results in DECISIONS.md / PROGRESS.md):
+  - Arrows stay within 3 m of the real walkway for ≥ 90% of telemetry readings (logged distance to route while physically walking on the path).
+  - Arrival fires within 5 m of the destination building entrance.
+  - ≥ 9 of 10 walks reach the destination without restarting the app (vary time of day: morning, noon, cloudy).
+  - Outdoors, the first GPS snap happens within 60 s of opening the app.
+- [ ] 9.4 **Compass check**: With the phone held upright for AR, compare `CurrentHeading` against a known bearing (e.g. a straight walkway lined up on the map). If it's off by more than 15°, switch the first GPS snap to walking heading: GPS position only, and rotation comes from the first accepted 15 m straight walk or a QR scan. Navigation shows "Walk a few steps forward" until then.
+- **Dependencies**: None. The results set the thresholds for Steps 10–12.
+
+### Step 10: Continuous Alignment Correction (GpsRelocalizer)
+- [ ] 10.1 **Position drift correction**: While GPS accuracy is below `inMotionMaxAccuracyMeters`, compare the user's GPS position (`GPSToLocal`) with where AR places them on the map (`mapRoot.InverseTransformPoint(camera)`), horizontal distance only. Take the median of the last ~10 distinct fixes. Ignore offsets smaller than `max(2 m, accuracy)`. Otherwise slide MapRoot toward the corrected position at no more than `maxTranslateRateMetersPerSec` (default 0.3).
+- [ ] 10.2 **QR grace window (replaces the TODO in `CheckInMotionDisplacement`)**: After a QR snap, pause GPS corrections for `qrGraceSeconds` (60) or `qrGraceMeters` (50 m walked), whichever ends later. After that, resume yaw correction and 10.1 position correction. Remove the permanent `IsRelocalized` skip.
+- [ ] 10.3 **Alignment quality**: Expose `AlignmentQuality { Precise, Good, Approximate, Lost }`:
+  - Precise = QR scan inside the grace window.
+  - Good = GPS snap plus at least one accepted walking correction, with good accuracy.
+  - Approximate = GPS snap only.
+  - Lost = ARSession not tracking, or no GPS fix for more than 10 s.
+- [ ] 10.4 **Arrival tolerance (NavigationSessionManager)**: Arrival fires when the user is on the last route segment and within `arrivalRadius`. Use 4 m by default and 6 m when alignment is Approximate. It also fires if the user has walked past the end of the last segment. Remove the duplicate arrival check in `ARRouteVisualizer`.
+- **Dependencies**: Step 9.
+
+### Step 11: Off-Route Detection & Rerouting (NavigationSessionManager)
+- [ ] 11.1 **Segment search**: Search a window of 2 segments back to 5 ahead when finding the user's nearest point on the route, so the tracker can move backward. Share the same segment index with `ARRouteVisualizer` instead of computing it twice.
+- [ ] 11.2 **Off-route**: If the user is more than `max(8 m, 2 × GPS accuracy)` from the route for more than 5 s, fire an `OnOffRoute` event. The UI shows "Recalculating…".
+- [ ] 11.3 **Reroute**: Run `FindNearestNode` from the current position, run A* to the same destination, then call `visualizer.DisplayRoute`. Allow at most one reroute every 10 s. If no path is found, the existing `OnNavigationFailed` message fires.
+- [ ] 11.4 **Wrong direction**: If the user walks against the route direction for more than 5 s (camera movement compared with the segment direction), show "Turn around".
+- **Dependencies**: Step 10.3.
+
+### Step 12: Terrain-Following Arrows (NodeRecorder, ARRouteVisualizer, CampusMapData)
+- [ ] 12.1 **New node fields**: `groundHeight` (float, default 0) and `hasGroundHeight` (bool, default false). Older maps keep loading as flat.
+- [ ] 12.2 **Recording**: At each node, store `groundHeight` = camera height in MapRoot space minus `phoneHoldHeight`. This uses AR tracking for height only, never for horizontal position. It needs its own entry in DECISIONS.md.
+- [ ] 12.3 **Runtime arrow height**: For each arrow within 8 m, raycast down with `ARRaycastManager` onto detected horizontal planes. Without a hit, interpolate `groundHeight` between the segment's two nodes. Without recorded heights, use the current flat height. Smooth changes in height so arrows don't pop.
+- [ ] 12.4 **Stairs**: When the user is on an edge marked `isStairs`, show a stairs icon or "Stairs ahead" on the HUD.
+- **Inspector (manual)**: Assign `ARRaycastManager` on ARRouteVisualizer. Set ARPlaneManager detection mode to Horizontal, and turn off plane visualizers in release builds.
+- **Dependencies**: Step 9.
+
+### Step 13: 2D Map Fallback (new MiniMapView script + UI)
+- [ ] 13.1 **Map panel** (uGUI with a custom line-drawing component, no new packages):
+  - Draw all walkway edges, the active route, the destination pin, the user's GPS dot with an accuracy circle, and a heading cone.
+  - Draw straight from lat/lon and the graph, so the map doesn't depend on AR alignment.
+  - Support pan, pinch zoom, and a "Center on me" button.
+- [ ] 13.2 **Toggle & auto-suggest**: Add a map/AR toggle button to `ActiveNavPanel`. When alignment is `Lost`, or tracking has been limited for more than 5 s, show "AR unstable. Switch to map?".
+- [ ] 13.3 *(Stretch)* **Background image**: A bundled campus image placed using the lat/lon of two of its corners.
+- **Inspector (manual)**: Create the map panel under `[UI]` and wire the toggle button.
+- **Dependencies**: Step 10.3.
+
+### Step 14: Destination Directory (CampusLocationDatabase, UserNavigationUi)
+- [ ] 14.1 **Directory fields in `CampusLocationDatabase` (not the map file)**: `LocationInfo` gains `nodeId` (optional exact link to a map node), `category`, `building`, `floor`, `room`, `aliases` (comma-separated, e.g. "OSA, Student Affairs"). Defaults are empty. Categories: **Admin Office**, **College**, **Student Services**, **Facility**. Lookup by `nodeId` first, then by name. `campus_map.json` is unchanged.
+- [ ] 14.2 **Data entry**: Office details are typed in the Unity Inspector on the Location Database asset, not on the phone. No admin UI changes.
+- [ ] 14.3 **Search panel**: A search box that filters by label, aliases and building, plus category tabs and a scrollable results list. This replaces the dropdown.
+- [ ] 14.4 **Arrival card**: For example, "You've reached the Administration Building entrance. Registrar: 2nd floor, Room 201." **Navigation ends at the building entrance. Floor and room are shown as text only. No indoor or floor-to-floor routing.**
+- **Inspector (manual)**: Search box, category tabs and results list in `SearchPanel`, and the arrival card panel.
+- **Dependencies**: None.
+
+### Step 15: Tracking Loss & Power
+- [ ] 15.1 **Tracking loss**: When ARCore tracking is Limited or None for more than 2 s, hide the arrows and show "Move slowly and point at the ground". If it doesn't recover within 10 s, offer the 2D map.
+- [ ] 15.2 **Power**: During navigation, set `Application.targetFrameRate = 30` and `Screen.sleepTimeout = NeverSleep`, then restore both when navigation ends. Show a warning when the battery is below 15% (`SystemInfo.batteryLevel`).
+- **Dependencies**: Step 13 (for the map offer).
+
+### Step 16: Phase 3 Documentation
+- [ ] 16.1 **DECISIONS.md**: Position drift correction and the QR grace window, recording ground height from AR tracking, the map fallback, navigation ending at building entrances (floor/room as text, no indoor routing), office categories, and the acceptance criteria.
+- [ ] 16.2 **PLAN.md / PROGRESS.md**: Tick the Phase 1 and 2 items that are already in the code, and log the walk-test results.
+
+**Suggested order**: 9 → 10 → 11 → 13 → 14 → 12 → 15 → 16 (move 12 earlier if the pilot walk shows floating arrows on slopes).
+
+---
+
+## Mapping Table (Phase 3)
+
+| Gap | Step(s) |
+| :--- | :--- |
+| No field data or pass criteria | 9 |
+| Compass unreliable with phone upright | 9.4 |
+| Position drift never corrected | 10.1 |
+| GPS correction disabled after a QR scan | 10.2 |
+| Arrival too early / never | 10.4 |
+| No off-route / reroute | 11 |
+| Arrows float or sink on slopes | 12 |
+| No fallback when AR fails | 13, 15.1 |
+| Dropdown doesn't scale, no floor/room info | 14 |
+| Battery / screen sleep | 15.2 |
+
+---
+
+## Verification & Testing (Phase 3)
+- [ ] **Pilot route**: Meets the 9.3 criteria (check with the telemetry CSV).
+- [ ] **Drift**: A 300 m walk with no QR scans keeps arrows within 3 m of the walkway at the far end.
+- [ ] **QR grace**: After a QR scan, no GPS correction happens for 60 s or 50 m, then corrections resume.
+- [ ] **Off-route**: Deliberately take a wrong turn. "Recalculating" appears within about 10 s, and the new route starts from your position.
+- [ ] **Slope**: On a sloped path or near stairs, arrows sit on the ground within about 0.3 m.
+- [ ] **Map fallback**: Cover the camera. Arrows hide, the map is offered, and the GPS dot follows you.
+- [ ] **Search**: Searching an alias ("OSA") finds the right office, and the arrival card shows floor and room.
+- [ ] **Power**: Battery drop over a 20-minute navigation walk is recorded, and the screen doesn't sleep mid-route.

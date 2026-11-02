@@ -36,6 +36,15 @@ namespace CampusNavigation.Navigation
         public CampusNode CurrentDestination { get; private set; }
         public float RemainingDistance { get; private set; }
 
+        /// <summary>
+        /// Horizontal distance (m) from the user to the nearest point on the active route,
+        /// in MapRoot local space. NaN when not navigating. Read-only telemetry; does not affect navigation.
+        /// </summary>
+        public float DistanceToRoute { get; private set; } = float.NaN;
+
+        /// <summary>Index of the route segment the user is currently on (0 when not navigating).</summary>
+        public int RouteSegmentIndex => routeSegmentIndex;
+
         public event Action<CampusNode> OnNavigationStarted;
         public event Action OnNavigationEnded;
         public event Action OnDestinationReached;
@@ -97,6 +106,7 @@ namespace CampusNavigation.Navigation
             if (activeRoute.Count < 2)
             {
                 RemainingDistance = distanceToDestination;
+                DistanceToRoute = distanceToDestination;
             }
             else
             {
@@ -127,6 +137,7 @@ namespace CampusNavigation.Navigation
                 }
 
                 routeSegmentIndex = bestSegmentIndex;
+                DistanceToRoute = Mathf.Sqrt(closestDistanceSquared);
                 Vector3 segmentEnd = activeRoute[routeSegmentIndex + 1].localPosition;
                 RemainingDistance = Mathf.Sqrt(closestDistanceSquared)
                     + Vector2.Distance(bestProjection, new Vector2(segmentEnd.x, segmentEnd.z));
@@ -287,6 +298,7 @@ namespace CampusNavigation.Navigation
         public void StopNavigation()
         {
             routeSegmentIndex = 0;
+            DistanceToRoute = float.NaN;
             if (!IsNavigating)
                 return;
 

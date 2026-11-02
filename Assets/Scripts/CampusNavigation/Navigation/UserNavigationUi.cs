@@ -6,6 +6,8 @@ using CampusNavigation.Pathfinding;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+// UnityEngine also defines LocationInfo (GPS); this file means the directory entry.
+using LocationInfo = CampusNavigation.Data.LocationInfo;
 
 namespace CampusNavigation.Navigation
 {
@@ -85,6 +87,74 @@ namespace CampusNavigation.Navigation
         [SerializeField]
         private TextMeshProUGUI officeHoursText;
 
+        [Header("Directory Search (Step 14) - leave empty to keep the dropdown")]
+        [Tooltip("Search box. When this, Results Content and Result Item Template are assigned, the search list replaces the dropdown.")]
+        [SerializeField]
+        private TMP_InputField searchInputField;
+
+        [Tooltip("Parent (e.g. a Horizontal Layout Group) that the category tabs are created under.")]
+        [SerializeField]
+        private Transform categoryTabContainer;
+
+        [Tooltip("Inactive template tab button (with a TextMeshProUGUI child) inside the tab container.")]
+        [SerializeField]
+        private Button categoryTabTemplate;
+
+        [Tooltip("ScrollRect Content (with a Vertical Layout Group) that result rows are created under.")]
+        [SerializeField]
+        private Transform resultsContent;
+
+        [Tooltip("Inactive template result button inside Results Content. First TextMeshProUGUI child = office name, second (optional) = building/floor.")]
+        [SerializeField]
+        private Button resultItemTemplate;
+
+        [Tooltip("Shown when no destination matches the search.")]
+        [SerializeField]
+        private TextMeshProUGUI noResultsText;
+
+        [SerializeField]
+        private Color tabSelectedColor = new Color32(0x00, 0x7A, 0xFF, 0xFF);
+
+        [SerializeField]
+        private Color tabSelectedTextColor = Color.white;
+
+        [SerializeField]
+        private Color tabNormalColor = new Color32(0xE5, 0xE5, 0xEA, 0xFF);
+
+        [SerializeField]
+        private Color tabNormalTextColor = new Color32(0x1C, 0x1C, 0x1E, 0xFF);
+
+        [Header("Arrival Card (Step 14)")]
+        [Tooltip("Panel shown on arrival. Leave empty to keep the plain 'You have arrived' message.")]
+        [SerializeField]
+        private GameObject arrivalPanel;
+
+        [SerializeField]
+        private TextMeshProUGUI arrivalTitleText;
+
+        [SerializeField]
+        private TextMeshProUGUI arrivalDetailText;
+
+        [SerializeField]
+        private Button arrivalCloseButton;
+
+        private static readonly OfficeCategory[] TabCategories =
+        {
+            OfficeCategory.AdminOffice,
+            OfficeCategory.College,
+            OfficeCategory.StudentServices,
+            OfficeCategory.Facility
+        };
+
+        private readonly List<GameObject> spawnedResultRows = new List<GameObject>();
+        private readonly List<Button> spawnedTabs = new List<Button>();
+        private readonly List<OfficeCategory?> spawnedTabCategories = new List<OfficeCategory?>();
+        private OfficeCategory? selectedCategory; // null = All
+        private string searchQuery = "";
+
+        private bool UseDirectorySearch =>
+            searchInputField != null && resultsContent != null && resultItemTemplate != null;
+
         private List<CampusNode> availableDestinations = new List<CampusNode>();
         private TextMeshProUGUI cachedScanHintText;
         private AdminUIController adminController;
@@ -121,6 +191,12 @@ namespace CampusNavigation.Navigation
 
             if (cancelScanButton != null)
                 cancelScanButton.onClick.AddListener(ShowStartPanel);
+
+            if (arrivalCloseButton != null)
+                arrivalCloseButton.onClick.AddListener(HideArrivalCard);
+            HideArrivalCard();
+
+            SetupDirectorySearch();
 
             // Relocalization listener (when QR code is scanned)
             if (relocalizer != null)
@@ -184,6 +260,9 @@ namespace CampusNavigation.Navigation
                 sessionManager.OnDestinationReached -= OnReachedDestination;
                 sessionManager.OnNavigationEnded -= HandleNavigationEnded;
             }
+
+            if (searchInputField != null)
+                searchInputField.onValueChanged.RemoveListener(OnSearchTextChanged);
         }
 
         /// <summary>
@@ -403,7 +482,17 @@ namespace CampusNavigation.Navigation
             if (selectedIndex < 0 || selectedIndex >= availableDestinations.Count)
                 return;
 
-            CampusNode chosenDest = availableDestinations[selectedIndex];
+            StartNavigationTo(availableDestinations[selectedIndex]);
+        }
+
+        /// <summary>
+        /// Shared by the dropdown Go button and the directory result rows.
+        /// </summary>
+        private void StartNavigationTo(CampusNode chosenDest)
+        {
+            if (chosenDest == null || sessionManager == null)
+                return;
+
             bool success = sessionManager.StartNavigation(chosenDest.id);
 
             if (success)
@@ -428,21 +517,277 @@ namespace CampusNavigation.Navigation
 
         private void OnReachedDestination()
         {
+            // CurrentDestination is still set here: this event fires before StopNavigation clears it.
+            CampusNode destination = sessionManager != null ? sessionManager.CurrentDestination : null;
+
             // Don't clear status here, then set the arrival message after the panel switch.
             // (HandleNavigationEnded also calls ShowSearchPanelInternal(false) right after this event.)
             ShowSearchPanelInternal(false);
             ShowFeedbackMessage("You have arrived at your destination!");
+            ShowArrivalCard(destination);
+        }
+
+        // ================= ARRIVAL CARD =================
+
+        private void ShowArrivalCard(CampusNode destination)
+        {
+            if (arrivalPanel == null)
+                return;
+
+            LocationInfo info = LookupInfo(destination, null);
+            string officeName = destination == null ? "your destination" : DisplayName(destination);
+
+            bool hasBuilding = info != null && !string.IsNullOrWhiteSpace(info.building);
+
+            if (arrivalTitleText != null)
+            {
+                arrivalTitleText.text = hasBuilding
+                    ? $"You've reached the {info.building.Trim()} entrance"
+                    : "You've arrived!";
+            }
+
+            if (arrivalDetailText != null)
+            {
+                List<string> lines = new List<string> { $"<b>{officeName}</b>" };
+
+                if (info != null)
+                {
+                    List<string> where = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(info.floor))
+                        where.Add(info.FloorDisplay);
+                    if (!string.IsNullOrWhiteSpace(info.room))
+                        where.Add(info.room.Trim());
+                    if (where.Count > 0)
+                        lines.Add(string.Join(", ", where));
+
+                    if (!string.IsNullOrWhiteSpace(info.officeHours))
+                        lines.Add($"Open {info.openDays} ({info.officeHours})");
+                    if (!string.IsNullOrWhiteSpace(info.additionalInfo))
+                        lines.Add(info.additionalInfo.Trim());
+                }
+
+                arrivalDetailText.text = string.Join("\n", lines);
+            }
+
+            arrivalPanel.SetActive(true);
+            arrivalPanel.transform.SetAsLastSibling();
+        }
+
+        public void HideArrivalCard()
+        {
+            if (arrivalPanel != null)
+                arrivalPanel.SetActive(false);
+        }
+
+        // ================= DIRECTORY SEARCH =================
+
+        private LocationInfo LookupInfo(CampusNode node, string fallbackName)
+        {
+            if (locationDatabase == null)
+                return null;
+            if (node != null)
+                return locationDatabase.GetLocationInfo(node);
+            return locationDatabase.GetLocationInfo(fallbackName);
+        }
+
+        /// <summary>"Administration Building · 2nd floor · Room 201" (missing parts skipped).</summary>
+        private static string FormatLocationLine(LocationInfo info)
+        {
+            if (info == null)
+                return "";
+            List<string> parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(info.building))
+                parts.Add(info.building.Trim());
+            if (!string.IsNullOrWhiteSpace(info.floor))
+                parts.Add(info.FloorDisplay);
+            if (!string.IsNullOrWhiteSpace(info.room))
+                parts.Add(info.room.Trim());
+            return string.Join(" · ", parts);
+        }
+
+        private void SetupDirectorySearch()
+        {
+            if (!UseDirectorySearch)
+                return;
+
+            // The search list replaces the dropdown + Go button
+            if (destinationDropdown != null)
+                destinationDropdown.gameObject.SetActive(false);
+            if (startNavButton != null)
+                startNavButton.gameObject.SetActive(false);
+
+            resultItemTemplate.gameObject.SetActive(false);
+            if (noResultsText != null)
+                noResultsText.gameObject.SetActive(false);
+
+            searchInputField.onValueChanged.AddListener(OnSearchTextChanged);
+
+            if (categoryTabContainer != null && categoryTabTemplate != null)
+            {
+                categoryTabTemplate.gameObject.SetActive(false);
+                CreateTab("All", null);
+                foreach (OfficeCategory category in TabCategories)
+                    CreateTab(OfficeCategoryNames.Display(category), category);
+                UpdateTabVisuals();
+            }
+        }
+
+        private void CreateTab(string title, OfficeCategory? category)
+        {
+            Button tab = Instantiate(categoryTabTemplate, categoryTabContainer);
+            tab.gameObject.name = $"Tab_{title}";
+            tab.gameObject.SetActive(true);
+
+            TextMeshProUGUI label = tab.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label != null)
+                label.text = title;
+
+            tab.onClick.AddListener(() => OnCategoryTabClicked(category));
+            spawnedTabs.Add(tab);
+            spawnedTabCategories.Add(category);
+        }
+
+        private void OnCategoryTabClicked(OfficeCategory? category)
+        {
+            selectedCategory = category;
+            UpdateTabVisuals();
+            RefreshResults();
+        }
+
+        private void UpdateTabVisuals()
+        {
+            for (int i = 0; i < spawnedTabs.Count; i++)
+            {
+                Button tab = spawnedTabs[i];
+                if (tab == null)
+                    continue;
+                bool selected = spawnedTabCategories[i] == selectedCategory;
+
+                if (tab.targetGraphic != null)
+                    tab.targetGraphic.color = selected ? tabSelectedColor : tabNormalColor;
+
+                TextMeshProUGUI label = tab.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (label != null)
+                {
+                    label.color = selected ? tabSelectedTextColor : tabNormalTextColor;
+                    label.fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
+                }
+            }
+        }
+
+        private void OnSearchTextChanged(string text)
+        {
+            searchQuery = text ?? "";
+            RefreshResults();
+        }
+
+        /// <summary>
+        /// Rebuilds the result rows from availableDestinations using the current search text and category tab.
+        /// Every search word must appear in the office name, aliases or building (case-insensitive).
+        /// </summary>
+        private void RefreshResults()
+        {
+            if (!UseDirectorySearch)
+                return;
+
+            foreach (GameObject row in spawnedResultRows)
+            {
+                if (row != null)
+                    Destroy(row);
+            }
+            spawnedResultRows.Clear();
+
+            string[] words = searchQuery
+                .ToLowerInvariant()
+                .Split(new[] { ' ', '\t', ',' }, System.StringSplitOptions.RemoveEmptyEntries);
+
+            List<CampusNode> sorted = new List<CampusNode>(availableDestinations);
+            sorted.Sort((a, b) => string.Compare(DisplayName(a), DisplayName(b), System.StringComparison.OrdinalIgnoreCase));
+
+            foreach (CampusNode dest in sorted)
+            {
+                LocationInfo info = LookupInfo(dest, null);
+                OfficeCategory category = info != null ? info.category : OfficeCategory.Unspecified;
+
+                if (selectedCategory.HasValue && category != selectedCategory.Value)
+                    continue;
+
+                string haystack = (DisplayName(dest) + " "
+                    + (info != null ? info.aliases + " " + info.building + " " + info.locationName : ""))
+                    .ToLowerInvariant();
+
+                bool matches = true;
+                foreach (string word in words)
+                {
+                    if (!haystack.Contains(word))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (!matches)
+                    continue;
+
+                CreateResultRow(dest, info);
+            }
+
+            if (noResultsText != null)
+            {
+                bool empty = spawnedResultRows.Count == 0;
+                noResultsText.gameObject.SetActive(empty);
+                if (empty)
+                {
+                    noResultsText.text = availableDestinations.Count == 0
+                        ? "No destinations recorded yet"
+                        : "No matching offices";
+                }
+            }
+        }
+
+        private void CreateResultRow(CampusNode dest, LocationInfo info)
+        {
+            Button row = Instantiate(resultItemTemplate, resultsContent);
+            row.gameObject.name = $"Result_{dest.id}";
+            row.gameObject.SetActive(true);
+
+            string title = DisplayName(dest);
+            string subtitle = FormatLocationLine(info);
+
+            TextMeshProUGUI[] texts = row.GetComponentsInChildren<TextMeshProUGUI>(true);
+            if (texts.Length >= 2)
+            {
+                texts[0].text = title;
+                texts[1].text = subtitle;
+                texts[1].gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
+            }
+            else if (texts.Length == 1)
+            {
+                texts[0].text = string.IsNullOrEmpty(subtitle)
+                    ? title
+                    : $"{title}\n<size=75%>{subtitle}</size>";
+            }
+
+            CampusNode captured = dest;
+            row.onClick.AddListener(() => StartNavigationTo(captured));
+            spawnedResultRows.Add(row.gameObject);
+        }
+
+        private static string DisplayName(CampusNode node)
+        {
+            return string.IsNullOrEmpty(node.label) ? node.id : node.label;
         }
 
         // ================= UI STATE SWITCHERS =================
 
         public void ShowStartPanel()
         {
+            HideArrivalCard();
             SetPanelState(startPanel: true, scanPrompt: false, search: false, activeNav: false);
         }
 
         public void ShowScanPromptPanel()
         {
+            HideArrivalCard();
             SetPanelState(startPanel: false, scanPrompt: true, search: false, activeNav: false);
         }
 
@@ -472,6 +817,7 @@ namespace CampusNavigation.Navigation
 
         public void ShowActiveNavPanel(string destName)
         {
+            HideArrivalCard();
             SetPanelState(startPanel: false, scanPrompt: false, search: false, activeNav: true);
             if (destinationNameText != null)
                 destinationNameText.text = $"GOING TO: {destName}";
@@ -483,7 +829,9 @@ namespace CampusNavigation.Navigation
         {
             if (officeHoursPanel == null && officeHoursText == null) return;
 
-            CampusNavigation.Data.LocationInfo info = locationDatabase != null ? locationDatabase.GetLocationInfo(destName) : null;
+            // Prefer the exact destination node (nodeId link), fall back to name matching
+            CampusNode destNode = sessionManager != null ? sessionManager.CurrentDestination : null;
+            LocationInfo info = LookupInfo(destNode, destName);
 
             if (info != null)
 {
@@ -493,6 +841,12 @@ namespace CampusNavigation.Navigation
                     if (!string.IsNullOrEmpty(info.additionalInfo))
                     {
                         details += $" | {info.additionalInfo}";
+                    }
+
+                    string locationLine = FormatLocationLine(info);
+                    if (!string.IsNullOrEmpty(locationLine))
+                    {
+                        details = $"{locationLine}\n{details}";
                     }
                     officeHoursText.text = details;
                 }
@@ -536,6 +890,15 @@ namespace CampusNavigation.Navigation
 
         public void PopulateDestinations(CampusMapData mapData)
         {
+            if (UseDirectorySearch)
+            {
+                if (pathfinder == null)
+                    return;
+                availableDestinations = pathfinder.GetAllDestinations();
+                RefreshResults();
+                return;
+            }
+
             if (destinationDropdown == null || pathfinder == null)
                 return;
 

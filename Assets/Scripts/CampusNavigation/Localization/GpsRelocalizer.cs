@@ -46,6 +46,12 @@ namespace CampusNavigation.Localization
         public bool HasPerformedInitialSnap { get; private set; }
         public event Action OnInitialGpsSnapCompleted;
 
+        /// <summary>Telemetry: an in-motion yaw correction was accepted (fromYaw, targetYaw) in degrees.</summary>
+        public event Action<float, float> OnYawCorrectionAccepted;
+
+        /// <summary>Telemetry: an in-motion measurement window was discarded. Argument is the reason.</summary>
+        public event Action<string> OnMotionWindowRejected;
+
         // Motion tracking state
         private double lastMotionLat;
         private double lastMotionLon;
@@ -273,6 +279,10 @@ namespace CampusNavigation.Localization
             float currentAccuracy = AndroidSensorManager.Instance.HorizontalAccuracy;
             if (currentAccuracy >= inMotionMaxAccuracyMeters)
             {
+                // Telemetry: report only the transition from good to poor accuracy (not every frame)
+                if (lastMotionAccuracy < inMotionMaxAccuracyMeters)
+                    OnMotionWindowRejected?.Invoke($"poor_accuracy acc={currentAccuracy:F1}m limit={inMotionMaxAccuracyMeters:F1}m");
+
                 // Poor fix: restart the whole measurement window (GPS + camera baseline), not just the camera samples
                 ResetMotionTracking();
                 return;
@@ -306,6 +316,7 @@ namespace CampusNavigation.Localization
                 // Accuracy check at both ends
                 if (lastMotionAccuracy >= inMotionMaxAccuracyMeters)
                 {
+                    OnMotionWindowRejected?.Invoke($"start_accuracy acc={lastMotionAccuracy:F1}m");
                     ResetMotionTracking();
                     return;
                 }
@@ -328,6 +339,7 @@ namespace CampusNavigation.Localization
                     // VIO vs GPS distance verification (30% limit)
                     if (Mathf.Abs(vioDist - gpsDist) / gpsDist > 0.3f)
                     {
+                        OnMotionWindowRejected?.Invoke($"vio_gps_mismatch vio={vioDist:F1}m gps={gpsDist:F1}m");
                         ResetMotionTracking();
                         return;
                     }
@@ -339,6 +351,7 @@ namespace CampusNavigation.Localization
                     float chordLength = Vector3.Distance(chordStart, chordEnd);
                     if (chordLength < 0.1f)
                     {
+                        OnMotionWindowRejected?.Invoke($"chord_too_short chord={chordLength:F2}m");
                         ResetMotionTracking();
                         return;
                     }
@@ -357,6 +370,7 @@ namespace CampusNavigation.Localization
 
                         if (maxLateralDev > 0.15f * chordLength)
                         {
+                            OnMotionWindowRejected?.Invoke($"not_straight dev={maxLateralDev:F1}m chord={chordLength:F1}m");
                             ResetMotionTracking();
                             return;
                         }
@@ -375,6 +389,11 @@ namespace CampusNavigation.Localization
                         float deltaToTarget = Mathf.DeltaAngle(currentMapRootYaw, measuredYaw);
                         targetYawOffset = currentMapRootYaw + (deltaToTarget * 0.5f);
                         hasTargetYaw = true;
+                        OnYawCorrectionAccepted?.Invoke(currentMapRootYaw, targetYawOffset);
+                    }
+                    else
+                    {
+                        OnMotionWindowRejected?.Invoke("no_direction");
                     }
                 }
 
