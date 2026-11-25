@@ -14,6 +14,15 @@ namespace CampusNavigation.Data
 
         public CampusMapData CurrentMap { get; private set; }
 
+        /// <summary>True when the last load picked the bundled (StreamingAssets) map over a map recorded on this phone.</summary>
+        public bool BundledMapOverrodePhoneMap { get; private set; }
+
+        private static string FormatTimestamp(long unixMs)
+        {
+            if (unixMs <= 0) return "unknown time";
+            return DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        }
+
         public event Action<CampusMapData> OnMapLoaded;
 
         private void Awake()
@@ -94,8 +103,10 @@ namespace CampusNavigation.Data
         }
 
         /// <summary>
-        /// Deletes the persistent map and reloads StreamingAssets. In the Editor,
-        /// the bundled map is the last Editor-saved version because saves overwrite it.
+        /// Deletes the persistent map and reloads StreamingAssets.
+        /// In the Editor, saves also overwrite the bundled map, so Clear Map there also empties
+        /// StreamingAssets/campus_map.json after backing it up to [project]/MapBackups/ (outside Assets,
+        /// so backups never ship in the APK). On the phone the bundled map is never touched.
         /// </summary>
         public bool DeleteSavedMap()
         {
@@ -108,11 +119,26 @@ namespace CampusNavigation.Data
                     Debug.Log($"[MapDataManager] Deleted map file at: {path}");
                 }
 
-                // Immediately revert to bundled map in memory
 #if UNITY_EDITOR
-                Debug.LogWarning("[MapDataManager] Editor saves also overwrite StreamingAssets. " +
-                    "The reloaded bundled map is the last Editor-saved version, not an earlier original map.");
+                // Editor saves also write the bundled map: back it up, then empty it so the map really clears
+                string streamingPath = Path.Combine(Application.streamingAssetsPath, MAP_FILE_NAME);
+                if (File.Exists(streamingPath))
+                {
+                    string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+                    string backupDir = Path.Combine(projectRoot, "MapBackups");
+                    Directory.CreateDirectory(backupDir);
+                    string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                    string backupPath = Path.Combine(backupDir, $"campus_map_{stamp}.json");
+                    File.Copy(streamingPath, backupPath, true);
+
+                    // Keep the file (and its .meta) but make it an empty map
+                    CampusMapData emptyMap = new CampusMapData();
+                    emptyMap.savedTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    File.WriteAllText(streamingPath, JsonUtility.ToJson(emptyMap, true));
+                    Debug.Log($"[MapDataManager] Editor: bundled map backed up to {backupPath} and cleared.");
+                }
 #endif
+                // Immediately revert to the bundled map in memory
                 LoadMap();
                 return true;
             }
@@ -246,6 +272,26 @@ namespace CampusNavigation.Data
 
             Debug.Log($"[MapDataManager] Map source selected: {winningSource}. " +
                 $"persistent savedTimestamp={persistentTimestamp}, bundled savedTimestamp={bundledTimestamp}.");
+
+            // Warn loudly when the map built into the app replaces a map recorded on this phone
+            // (happens after reinstalling an APK whose bundled map was saved later in the Editor).
+            BundledMapOverrodePhoneMap = winningSource == "StreamingAssets" && persistentMap != null;
+            if (BundledMapOverrodePhoneMap)
+            {
+                Debug.LogWarning(
+                    $"<color=orange>[MapDataManager] The map built into the app ({bundledMap.nodes.Count} nodes, saved {FormatTimestamp(bundledTimestamp)}) " +
+                    $"is replacing the map recorded on this phone ({persistentMap.nodes.Count} nodes, saved {FormatTimestamp(persistentTimestamp)}) " +
+                    "because it was saved more recently. If you meant to test your phone recording, record again or reset the bundled map.</color>"
+                );
+            }
+
+            if (CurrentMap != null && CurrentMap.nodes.Count > 0 && !CampusMapData.IsArRecordedMap(CurrentMap))
+            {
+                Debug.LogWarning(
+                    $"[MapDataManager] Loaded map uses the old GPS-based format (mapVersion={CurrentMap.mapVersion}). " +
+                    "Routes may not match where you walked; re-record it."
+                );
+            }
             onComplete?.Invoke(CurrentMap);
             OnMapLoaded?.Invoke(CurrentMap);
         }

@@ -6,6 +6,9 @@ using CampusNavigation.Navigation;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+using CampusNavigation.Diagnostics;
+#endif
 
 namespace CampusNavigation.Localization
 {
@@ -31,15 +34,33 @@ namespace CampusNavigation.Localization
         [SerializeField]
         private TrackingState requiredTrackingState = TrackingState.Tracking;
 
-        [Tooltip("Maximum allowed distance between camera and marker in meters.")]
+        // Scan quality gates (2026-11-17: stricter, renamed so the new defaults replace old scene values)
+        [Tooltip("Closest allowed distance between the phone and the sign, meters.")]
         [SerializeField]
-        private float maxTrackingDistance = 1.5f;
+        private float scanMinDistance = 0.3f;
 
-        [Tooltip(
-            "Maximum viewing angle in degrees between marker outward normal and marker-to-camera vector."
-        )]
+        [Tooltip("Farthest allowed distance between the phone and the sign, meters.")]
         [SerializeField]
-        private float maxViewingAngleDegrees = 60.0f;
+        private float scanMaxDistance = 1.0f;
+
+        [Tooltip("Largest allowed angle from straight-on, degrees (angle between the sign's outward normal and the sign-to-phone direction).")]
+        [SerializeField]
+        private float scanMaxAngleDegrees = 25.0f;
+
+        [Tooltip("While a sign is in view, the phone must turn slower than this (degrees per second) for readings to count.")]
+        [SerializeField]
+        private float scanMaxTurnSpeedDegreesPerSecond = 30.0f;
+
+        [Tooltip("When no on-screen scan frame is given (e.g. Admin), all four corners of the sign must be inside a centred square this wide (fraction of the screen width).")]
+        [SerializeField]
+        [Range(0.3f, 1f)]
+        private float defaultFrameWidthFraction = 0.6f;
+
+        [Tooltip("Extra room around the scan frame for the 'whole QR code inside the frame' check, as a fraction of the frame size on each side. " +
+                 "The tracked image includes its white border and ARCore's corners can be a few pixels off, so a code that visibly fills the frame still passes. Raise to 0.15 if it still feels too strict.")]
+        [SerializeField]
+        [Range(0f, 0.3f)]
+        private float frameTolerance = 0.10f;
 
         [Header("Relocalization Logic")]
         [Tooltip("Cooldown period in seconds before the same anchor can be re-scanned.")]
@@ -47,19 +68,21 @@ namespace CampusNavigation.Localization
         private float perAnchorCooldown = 12.0f;
 
         [Header("Multi-Frame Accumulation")]
-[Tooltip("Time in seconds to accumulate stable frames before computing final pose.")]
+        [Tooltip("Seconds the phone must be held steady on the sign before it snaps.")]
         [SerializeField]
-        private float sampleWindowSeconds = 0.75f;
+        private float scanHoldSeconds = 1.5f;
 
-        [Tooltip("Minimum sample count required within sample window.")]
+        [Tooltip("Minimum number of readings collected during the hold.")]
         [SerializeField]
-        private int minSampleCount = 8;
+        private int scanMinSamples = 15;
 
-        [Tooltip(
-            "Maximum allowed circular standard deviation / spread in degrees for heading samples."
-        )]
+        [Tooltip("Largest allowed spread of the sign's direction readings, degrees.")]
         [SerializeField]
-        private float maxAllowedHeadingSpreadDegrees = 15.0f;
+        private float scanMaxHeadingSpreadDegrees = 5.0f;
+
+        [Tooltip("Largest allowed spread of the sign's position readings, meters.")]
+        [SerializeField]
+        private float scanMaxPositionSpreadMeters = 0.04f;
 
         [Header("Smoothing & Transition")]
         [Tooltip("Duration of smooth slerp/lerp transition on subsequent re-scans (seconds).")]
@@ -90,20 +113,95 @@ namespace CampusNavigation.Localization
         [SerializeField]
         private bool verboseLogging = true;
 
-        [Range(1.0f, 3.0f)]
-        [SerializeField]
-        private float debugOverlayScale = 1.8f;
-
         public bool IsRelocalized { get; private set; }
         public string ActiveAnchorId { get; private set; }
         public bool HasPendingCorrection { get; private set; }
         public PendingRelocalization PendingCorrection { get; private set; }
 
-        public const string DEFAULT_SCAN_HINT = "Hold the phone about an arm's length from the sign.";
+        public const string DEFAULT_SCAN_HINT = "Point the camera straight at the QR code from about an arm's length, and turn your phone slowly.";
+        public const string HINT_MOVE_CLOSER = "Move closer to the QR code.";
+        public const string HINT_STEP_BACK = "Step back a little from the QR code.";
+        public const string HINT_FACE_STRAIGHT = "Face the QR code straight on.";
+        public const string HINT_TURN_SLOWLY = "Turn your phone slowly and hold still.";
+        public const string HINT_READY_TO_RECORD = "Ready: press Record QR Anchor.";
+        public const string HINT_INTO_FRAME = "Move the QR code into the frame.";
+        public const string HINT_CENTER_SIGN = "Centre the QR code on the screen.";
+        public const string HINT_UNKNOWN_CODE = "Unknown QR code";
+        public const string HINT_RERECORD = "This QR code needs to be re-recorded";
+
+        // On-screen scan frame (screen pixels, bottom-left origin), refreshed every frame by the scan screen
+        private Rect scanFrameScreenRect;
+        private float scanFrameRectTime = -1f;
+
+        /// <summary>
+        /// The scan screen calls this every frame with its frame's screen rectangle (pixels, bottom-left origin).
+        /// A sign only counts when all four of its corners are inside. Without a recent call, a centred square is used.
+        /// </summary>
+        public void SetScanFrameScreenRect(Rect screenRect)
+        {
+            scanFrameScreenRect = screenRect;
+            scanFrameRectTime = Time.time;
+        }
+
+        /// <summary>A sign is in view of the camera (within a few meters), whether or not it passes the quality gates.</summary>
+        public bool IsSignInView { get; private set; }
+
+        /// <summary>The sign in view passes distance, angle and steadiness checks (readings are being collected).</summary>
+        public bool IsScanQualityOk { get; private set; }
+
+        /// <summary>0..1 progress of the current hold; 1 when a stable reading is ready (Admin recording).</summary>
+        public float ScanProgress => debugAccumProgress;
+
+        // Search radius for "a sign is in view" guidance (larger than scanMaxDistance so "Move closer" can show)
+        private const float SIGN_SEARCH_RADIUS = 3.0f;
+        private const float MEASUREMENT_MAX_AGE_SECONDS = 2.0f;
+
+        private struct StableMeasurement
+        {
+            public string markerName;
+            public Vector3 worldPosition;
+            public float worldHeading;
+            public float time;
+        }
+        private StableMeasurement? lastMeasurement;
+        private Quaternion lastCameraRotation;
+        private bool hasLastCameraRotation;
+        private float smoothedTurnSpeed;
+        private bool wasMeasureOnly;
+
+        /// <summary>
+        /// While recording (scans don't move the map), the scanner still measures signs with the same quality
+        /// gates. Returns the latest steady reading of the given sign (or any sign if markerName is empty),
+        /// if it is younger than MEASUREMENT_MAX_AGE_SECONDS. Used by Record QR Anchor.
+        /// </summary>
+        public bool TryGetStableMeasurement(string markerName, out string measuredMarker, out Vector3 worldPosition, out float worldHeading)
+        {
+            measuredMarker = null;
+            worldPosition = Vector3.zero;
+            worldHeading = 0f;
+            if (!lastMeasurement.HasValue) return false;
+
+            StableMeasurement m = lastMeasurement.Value;
+            if (Time.time - m.time > MEASUREMENT_MAX_AGE_SECONDS) return false;
+            if (!string.IsNullOrEmpty(markerName) && m.markerName != markerName) return false;
+
+            measuredMarker = m.markerName;
+            worldPosition = m.worldPosition;
+            worldHeading = m.worldHeading;
+            return true;
+        }
+
+        private bool HasFreshMeasurementFor(string markerName) =>
+            lastMeasurement.HasValue
+            && lastMeasurement.Value.markerName == markerName
+            && Time.time - lastMeasurement.Value.time <= MEASUREMENT_MAX_AGE_SECONDS;
         public string ScanHint { get; private set; } = DEFAULT_SCAN_HINT;
         public event Action<string> OnScanHintChanged;
 
         public event Action<string> OnRelocalizedToAnchor;
+
+        /// <summary>Fires after every successful scan, including scanning the same sign again (arg: anchor node id).</summary>
+        public event Action<string> OnAnchorScanAccepted;
         public event Action<PendingRelocalization> OnSuspiciousRelocalizationDetected;
         public event Action OnPendingRelocalizationResolved;
 
@@ -265,8 +363,8 @@ private string debugMarkerName = "None";
                 Debug.Log($"[QRAnchorRelocalizer] Performing full session reset: {reason}");
             }
             ResetRelocalization();
-            GpsRelocalizer.Instance?.ResetRelocalizationState();
-            NavigationSessionManager.Instance?.StopNavigation();
+            // Remember the destination so navigation can resume after the next QR scan (Step 15.1)
+            NavigationSessionManager.Instance?.InterruptNavigation();
             lastRelocalizedTimestamps.Clear();
             OnSessionReset?.Invoke();
         }
@@ -289,11 +387,30 @@ private string debugMarkerName = "None";
             }
         }
 
+        /// <summary>
+        /// True while the admin is recording. QR scans must not move MapRoot then: nodes are stored in
+        /// MapRoot-local space, so a mid-walk snap would make the next breadcrumb jump.
+        /// (Record QR Anchor reads ARTrackedImageManager directly and is not affected.)
+        /// </summary>
+        private static bool IsRecordingInProgress =>
+            CampusNavigation.Admin.NodeRecorder.Instance != null && CampusNavigation.Admin.NodeRecorder.Instance.IsRecording;
+
         private void Update()
         {
             invalidMarkerHint = null;
+            UpdateCameraTurnSpeed();
 
-            if (HasPendingCorrection)
+            // While recording, scans never move the map: the scanner only measures signs (for Record QR Anchor)
+            bool measureOnly = IsRecordingInProgress;
+            if (measureOnly != wasMeasureOnly)
+            {
+                // Switching modes: a partial reading must not carry over (e.g. snap right after recording stops)
+                ResetAccumulator(measureOnly ? "Recording started: measure-only scanning" : "Recording stopped");
+                lastMeasurement = null;
+                wasMeasureOnly = measureOnly;
+            }
+
+            if (!measureOnly && HasPendingCorrection)
             {
                 // Auto-dismiss a stale blocked re-scan so release builds (no debug overlay buttons) cannot deadlock
                 if (Time.time - pendingCorrectionStartTime >= pendingCorrectionTimeoutSeconds)
@@ -312,18 +429,7 @@ private string debugMarkerName = "None";
             }
 
             // Sample all tracked images and find the best candidate per frame
-            ProcessBestImageCandidate();
-
-            // Scan guidance: a visible-but-unusable marker gets a specific message that
-            // must not be overwritten by the default hint while that marker stays visible.
-            if (invalidMarkerHint != null)
-            {
-                SetScanHint(invalidMarkerHint);
-            }
-            else
-            {
-                ApplyDefaultScanHintIfIdle();
-            }
+            ProcessBestImageCandidate(measureOnly);
 
             if (currentObservedImage != null && currentBuffer != null)
             {
@@ -331,52 +437,150 @@ private string debugMarkerName = "None";
                 if (Time.time - currentBuffer.lastSampleTime > 0.4f)
                 {
                     ResetAccumulator("Tracking sample timeout");
-                    return;
                 }
-
-                float elapsed = Time.time - currentBuffer.firstSampleTime;
-                debugAccumProgress = Mathf.Clamp01(elapsed / sampleWindowSeconds);
-
-                if (elapsed >= sampleWindowSeconds)
+                else
                 {
-                    EvaluateAccumulatedBuffer();
+                    float elapsed = Time.time - currentBuffer.firstSampleTime;
+                    debugAccumProgress = Mathf.Clamp01(elapsed / scanHoldSeconds);
+
+                    if (elapsed >= scanHoldSeconds)
+                    {
+                        EvaluateAccumulatedBuffer(measureOnly);
+                    }
                 }
+            }
+
+            // Scan guidance: a visible-but-unusable sign gets a specific message (move closer, face it, ...)
+            // that must not be overwritten by the default hint while that sign stays visible.
+            if (invalidMarkerHint != null)
+            {
+                SetScanHint(invalidMarkerHint);
+            }
+            else if (measureOnly && currentBuffer != null && HasFreshMeasurementFor(currentBuffer.markerName))
+            {
+                debugAccumProgress = 1f;
+                SetScanHint(HINT_READY_TO_RECORD);
+            }
+            else if (currentBuffer != null)
+            {
+                int percent = Mathf.FloorToInt(debugAccumProgress * 10f) * 10; // 10% steps: fewer text updates
+                SetScanHint($"Hold still\u2026 {percent}%");
+            }
+            else
+            {
+                ApplyDefaultScanHintIfIdle();
             }
         }
 
-        private void ProcessBestImageCandidate()
+        private void UpdateCameraTurnSpeed()
         {
+            if (arCameraTransform == null && Camera.main != null)
+                arCameraTransform = Camera.main.transform;
+            if (arCameraTransform == null) return;
+
+            Quaternion rotation = arCameraTransform.rotation;
+            if (hasLastCameraRotation && Time.deltaTime > 0f)
+            {
+                float speed = Quaternion.Angle(lastCameraRotation, rotation) / Time.deltaTime;
+                smoothedTurnSpeed = Mathf.Lerp(smoothedTurnSpeed, speed, 0.3f);
+            }
+            lastCameraRotation = rotation;
+            hasLastCameraRotation = true;
+        }
+
+        /// <summary>
+        /// True when all four corners of the sign (from its physical size in the reference image library)
+        /// project inside the scan frame: the scan screen's frame if it reported one in the last 0.2 s,
+        /// otherwise a centred square.
+        /// </summary>
+        private bool IsSignInsideFrame(ARTrackedImage img, out bool usingScreenFrame)
+        {
+            usingScreenFrame = scanFrameRectTime >= 0f && Time.time - scanFrameRectTime < 0.2f;
+
+            Camera cam = arCameraTransform != null ? arCameraTransform.GetComponent<Camera>() : null;
+            if (cam == null) cam = Camera.main;
+            if (cam == null) return true; // can't check: don't block
+
+            Rect frame;
+            if (usingScreenFrame)
+            {
+                frame = scanFrameScreenRect;
+            }
+            else
+            {
+                float side = Screen.width * defaultFrameWidthFraction;
+                frame = new Rect((Screen.width - side) * 0.5f, (Screen.height - side) * 0.5f, side, side);
+            }
+
+            // Grow the frame a little on every side (see frameTolerance)
+            float padX = frame.width * frameTolerance;
+            float padY = frame.height * frameTolerance;
+            frame = new Rect(frame.x - padX, frame.y - padY, frame.width + padX * 2f, frame.height + padY * 2f);
+
+            // ARTrackedImage: x = width axis, z (forward) = height axis, up = out of the image
+            Vector2 size = img.size;
+            Vector3 c = img.transform.position;
+            Vector3 halfX = img.transform.right * (size.x * 0.5f);
+            Vector3 halfZ = img.transform.forward * (size.y * 0.5f);
+            Vector3[] corners = { c - halfX - halfZ, c + halfX - halfZ, c + halfX + halfZ, c - halfX + halfZ };
+
+            foreach (Vector3 corner in corners)
+            {
+                Vector3 sp = cam.WorldToScreenPoint(corner);
+                if (sp.z <= 0f || !frame.Contains(new Vector2(sp.x, sp.y)))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>Returns a guidance message if the sign can't be read accurately from here, or null if it can.</summary>
+        private string CheckScanQuality(ARTrackedImage img)
+        {
+            float dist = Vector3.Distance(arCameraTransform.position, img.transform.position);
+            Vector3 markerToCam = (arCameraTransform.position - img.transform.position).normalized;
+            float angle = Vector3.Angle(img.transform.up, markerToCam); // up points OUT of the image
+            debugDistance = dist;
+            debugViewingAngle = angle;
+
+            if (dist > scanMaxDistance) return HINT_MOVE_CLOSER;
+            if (dist < scanMinDistance) return HINT_STEP_BACK;
+            if (!IsSignInsideFrame(img, out bool usingScreenFrame))
+                return usingScreenFrame ? HINT_INTO_FRAME : HINT_CENTER_SIGN;
+            if (angle > scanMaxAngleDegrees) return HINT_FACE_STRAIGHT;
+            if (smoothedTurnSpeed > scanMaxTurnSpeedDegreesPerSecond) return HINT_TURN_SLOWLY;
+            return null;
+        }
+
+        private void ProcessBestImageCandidate(bool measureOnly)
+        {
+            IsSignInView = false;
+            IsScanQualityOk = false;
             if (imageManager == null || arCameraTransform == null) return;
 
+            // Nearest tracked sign within a few meters (wider than the scan gates, so the user can be guided)
             ARTrackedImage bestImage = null;
             float minDistance = float.MaxValue;
 
             foreach (var img in imageManager.trackables)
             {
-                // Gate check for every tracking image
                 if (img.trackingState != requiredTrackingState) continue;
 
                 float dist = Vector3.Distance(arCameraTransform.position, img.transform.position);
-                if (dist > maxTrackingDistance || dist < 0.1f) continue;
+                if (dist > SIGN_SEARCH_RADIUS || dist < 0.05f) continue;
 
-                // Viewing angle check
-                Vector3 outwardNormal = img.transform.up;
-                Vector3 markerToCam = (arCameraTransform.position - img.transform.position).normalized;
-                if (Vector3.Angle(outwardNormal, markerToCam) > maxViewingAngleDegrees) continue;
-
-                // Cooldown check (key is marker payload or trackable name)
-                string cooldownKey = img.referenceImage.name;
-                if (lastRelocalizedTimestamps.TryGetValue(cooldownKey, out float lastTime))
+                // Cooldown check (key is marker payload or trackable name); not used while only measuring
+                if (!measureOnly)
                 {
-                    if (Time.time < lastTime + perAnchorCooldown) continue;
+                    string cooldownKey = img.referenceImage.name;
+                    if (lastRelocalizedTimestamps.TryGetValue(cooldownKey, out float lastTime)
+                        && Time.time < lastTime + perAnchorCooldown)
+                        continue;
                 }
 
-                // Best candidate selection with hysteresis (keep current unless another is 0.5m closer)
+                // Hysteresis: keep the current sign unless another is 0.5 m closer
                 float selectionDist = dist;
                 if (currentObservedImage != null && img.trackableId == currentObservedImage.trackableId)
-                {
-                    selectionDist -= 0.5f; // Hysteresis bonus for current target
-                }
+                    selectionDist -= 0.5f;
 
                 if (selectionDist < minDistance)
                 {
@@ -385,26 +589,29 @@ private string debugMarkerName = "None";
                 }
             }
 
-            // Handle target changes
-            if (bestImage != null)
+            if (bestImage == null)
             {
-                if (currentObservedImage == null || currentObservedImage.trackableId != bestImage.trackableId)
-                {
-                    // Switched to a new best candidate or started tracking
-                    ResetAccumulator($"Switched to best candidate: {bestImage.referenceImage.name}");
-                    ProcessTrackedImageSample(bestImage);
-                }
-                else
-                {
-                    // Continue sampling existing best candidate
-                    ProcessTrackedImageSample(bestImage);
-                }
+                if (currentObservedImage != null)
+                    ResetAccumulator("No valid candidates in view");
+                return;
             }
-            else if (currentObservedImage != null)
+
+            IsSignInView = true;
+
+            if (currentObservedImage != null && currentObservedImage.trackableId != bestImage.trackableId)
+                ResetAccumulator($"Switched to best candidate: {bestImage.referenceImage.name}");
+
+            string problem = CheckScanQuality(bestImage);
+            if (problem != null)
             {
-                // Lost all valid candidates
-                ResetAccumulator("No valid candidates in view");
+                invalidMarkerHint = problem;
+                if (currentObservedImage != null)
+                    ResetAccumulator($"Scan quality: {problem}");
+                return;
             }
+
+            IsScanQualityOk = true;
+            ProcessTrackedImageSample(bestImage, measureOnly);
         }
 
         private void OnTrackablesChanged(ARTrackablesChangedEventArgs<ARTrackedImage> eventArgs)
@@ -437,7 +644,7 @@ private string debugMarkerName = "None";
             mapRoot = root;
         }
 
-        private void ProcessTrackedImageSample(ARTrackedImage trackedImage)
+        private void ProcessTrackedImageSample(ARTrackedImage trackedImage, bool measureOnly = false)
         {
             if (arCameraTransform == null && Camera.main != null)
                 arCameraTransform = Camera.main.transform;
@@ -461,11 +668,11 @@ private string debugMarkerName = "None";
                     : 0f;
             debugDistance = distance;
 
-            if (distance > maxTrackingDistance || distance < 0.1f)
+            if (distance > scanMaxDistance || distance < scanMinDistance)
             {
                 if (currentObservedImage == trackedImage)
                     ResetAccumulator(
-                        $"Marker distance ({distance:F2}m) exceeded limit ({maxTrackingDistance}m)"
+                        $"Marker distance ({distance:F2}m) outside {scanMinDistance}-{scanMaxDistance}m"
                     );
                 return;
             }
@@ -480,29 +687,33 @@ private string debugMarkerName = "None";
             float angleToCam = Vector3.Angle(outwardNormal, markerToCam);
             debugViewingAngle = angleToCam;
 
-            if (angleToCam > maxViewingAngleDegrees)
+            if (angleToCam > scanMaxAngleDegrees)
             {
                 if (currentObservedImage == trackedImage)
                     ResetAccumulator(
-                        $"Viewing incidence angle ({angleToCam:F1}°) exceeded limit ({maxViewingAngleDegrees}°)"
+                        $"Viewing incidence angle ({angleToCam:F1}°) exceeded limit ({scanMaxAngleDegrees}°)"
                     );
                 return;
             }
 
-            // 4. Node Lookup & Anchor Version Check
+            // 4. Node Lookup & Anchor Version Check (skipped while only measuring: the sign may not be recorded yet)
             CampusNode anchorNode = FindAnchorNode(markerName);
-            if (anchorNode == null)
+            if (measureOnly)
+            {
+                // fall through to accumulation without an anchor node
+            }
+            else if (anchorNode == null)
             {
                 debugStatusMessage = $"Marker '{markerName}' has no matching QRAnchor node in map.";
-                invalidMarkerHint = "Unknown sign";
+                invalidMarkerHint = HINT_UNKNOWN_CODE;
                 return;
             }
 
-            if (anchorNode.anchorVersion < CampusMapData.CURRENT_ANCHOR_VERSION)
+            else if (anchorNode.anchorVersion < CampusMapData.CURRENT_ANCHOR_VERSION)
             {
                 debugStatusMessage =
                     $"Anchor '{anchorNode.label}' uses legacy v{anchorNode.anchorVersion} convention. Re-record required!";
-                invalidMarkerHint = "This sign needs to be re-recorded";
+                invalidMarkerHint = HINT_RERECORD;
                 return;
             }
 
@@ -538,15 +749,15 @@ private string debugMarkerName = "None";
             currentBuffer.lastSampleTime = Time.time;
         }
 
-        private void EvaluateAccumulatedBuffer()
+        private void EvaluateAccumulatedBuffer(bool measureOnly = false)
         {
             if (currentBuffer == null)
                 return;
 
-            if (currentBuffer.positions.Count < minSampleCount)
+            if (currentBuffer.positions.Count < scanMinSamples)
             {
                 ResetAccumulator(
-                    $"Insufficient samples ({currentBuffer.positions.Count}/{minSampleCount})"
+                    $"Insufficient samples ({currentBuffer.positions.Count}/{scanMinSamples})"
                 );
                 return;
             }
@@ -556,6 +767,16 @@ private string debugMarkerName = "None";
             foreach (var p in currentBuffer.positions)
                 avgPos += p;
             avgPos /= currentBuffer.positions.Count;
+
+            // Position steadiness: every reading must be close to the average
+            float maxPosSpread = 0f;
+            foreach (var p in currentBuffer.positions)
+                maxPosSpread = Mathf.Max(maxPosSpread, Vector3.Distance(p, avgPos));
+            if (maxPosSpread > scanMaxPositionSpreadMeters)
+            {
+                ResetAccumulator($"Position spread too high ({maxPosSpread * 100f:F1} cm > {scanMaxPositionSpreadMeters * 100f:F1} cm)");
+                return;
+            }
 
             // Compute circular mean and circular variance of headings
             float sumSin = 0f;
@@ -574,11 +795,32 @@ private string debugMarkerName = "None";
             // Circular spread approximation: sqrt(2 * (1 - R)) in radians converted to degrees
             float circularSpreadDegrees = Mathf.Sqrt(Mathf.Max(0f, 2f * (1f - r))) * Mathf.Rad2Deg;
 
-            if (circularSpreadDegrees > maxAllowedHeadingSpreadDegrees)
+            if (circularSpreadDegrees > scanMaxHeadingSpreadDegrees)
             {
                 ResetAccumulator(
-                    $"Heading variance too high ({circularSpreadDegrees:F1}° > {maxAllowedHeadingSpreadDegrees}°)"
+                    $"Heading variance too high ({circularSpreadDegrees:F1}° > {scanMaxHeadingSpreadDegrees}°)"
                 );
+                return;
+            }
+
+            if (measureOnly)
+            {
+                // Recording: store the steady reading for Record QR Anchor; never move the map
+                lastMeasurement = new StableMeasurement
+                {
+                    markerName = currentBuffer.markerName,
+                    worldPosition = avgPos,
+                    worldHeading = meanHeading,
+                    time = Time.time,
+                };
+                // Keep measuring the same sign so the reading stays fresh
+                currentBuffer = new SampleBuffer
+                {
+                    markerName = lastMeasurement.Value.markerName,
+                    firstSampleTime = Time.time,
+                    lastSampleTime = Time.time,
+                };
+                debugAccumProgress = 1f;
                 return;
             }
 
@@ -683,6 +925,13 @@ private string debugMarkerName = "None";
             bool isSmoothTransition
         )
         {
+            // Safety net for paths that bypass Update (pending-correction confirm, testing tools)
+            if (IsRecordingInProgress)
+            {
+                Debug.LogWarning($"[QRAnchorRelocalizer] Ignored alignment to '{recordedNode?.label}' while recording is in progress.");
+                return;
+            }
+
             // Cancel any ongoing smooth interpolation before starting a new one
             if (activeLerpCoroutine != null)
             {
@@ -749,9 +998,6 @@ private string debugMarkerName = "None";
             string cooldownKey = string.IsNullOrEmpty(recordedNode.qrPayload) ? recordedNode.id : recordedNode.qrPayload;
             lastRelocalizedTimestamps[cooldownKey] = Time.time;
 
-            // Synchronize with GpsRelocalizer
-            GpsRelocalizer.Instance?.ClearInMotionTarget();
-
             string hint = $"Aligned to '{recordedNode.label}'";
             SetScanHint(hint);
             debugStatusMessage = hint;
@@ -763,6 +1009,7 @@ private string debugMarkerName = "None";
             {
                 OnRelocalizedToAnchor?.Invoke(recordedNode.id);
             }
+            OnAnchorScanAccepted?.Invoke(recordedNode.id);
             
             OnPendingRelocalizationResolved?.Invoke();
         }
@@ -806,6 +1053,15 @@ private string debugMarkerName = "None";
             debugStatusMessage = hint;
             Debug.Log("[QRAnchorRelocalizer] Pending re-scan dismissed.");
             OnPendingRelocalizationResolved?.Invoke();
+        }
+
+        /// <summary>
+        /// Lets the next scan of any sign through immediately. Used when the user opens the scan screen on purpose;
+        /// the per-anchor cooldown still prevents repeated snapping while a sign stays in view during navigation.
+        /// </summary>
+        public void ClearScanCooldowns()
+        {
+            lastRelocalizedTimestamps.Clear();
         }
 
         public void ResetRelocalization()
@@ -909,60 +1165,44 @@ private string debugMarkerName = "None";
         }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        private void OnGUI()
+        /// <summary>True when the QR debug panel is allowed (Inspector: Show Debug Overlay).</summary>
+        public bool DebugPanelEnabled => showDebugOverlay;
+
+        /// <summary>True while a suspicious re-scan waits for Confirm/Dismiss; the overlay then shows this panel.</summary>
+        public bool NeedsDebugAttention => HasPendingCorrection;
+
+        /// <summary>QR debug panel content, drawn by Diagnostics.DebugOverlay ("QR" button).</summary>
+        public void DrawDebugPanel()
         {
-            if (!showDebugOverlay)
-                return;
-
-            // Responsive scaled GUI for high-DPI smartphone displays
-            float scale = Mathf.Max(1f, Screen.width / 1080f) * debugOverlayScale;
-            Matrix4x4 origMatrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.TRS(
-                Vector3.zero,
-                Quaternion.identity,
-                new Vector3(scale, scale, 1f)
-            );
-
-            GUILayout.BeginArea(new Rect(20, 20, 480, 260), GUI.skin.box);
-            GUILayout.Label("<b>QR ANCHOR RELOCALIZER TELEMETRY</b>");
-            GUILayout.Label($"Marker: {debugMarkerName} ({debugTrackingState})");
-            GUILayout.Label(
-                $"Distance: {debugDistance:F2} m / {maxTrackingDistance:F1} m | Angle: {debugViewingAngle:F1}° / {maxViewingAngleDegrees:F1}°"
-            );
-            GUILayout.Label(
-                $"Heading: {debugHeading:F1}° | Accum: {(debugAccumProgress * 100f):F0}%"
-            );
-            GUILayout.Label($"Status: {debugStatusMessage}");
-            GUILayout.Label(
-                $"Map Relocalized: {(IsRelocalized ? $"YES ({ActiveAnchorId})" : "NO")}"
-            );
-            GUILayout.Label(
-                $"Last Correction: ΔPos={debugLastPosCorrection.magnitude:F2}m, ΔYaw={debugLastYawCorrection:F1}°"
-            );
+            DebugOverlay.Header("QR Anchor Relocalizer");
+            DebugOverlay.Line($"Marker: {debugMarkerName} ({debugTrackingState})");
+            DebugOverlay.Line($"Distance: {debugDistance:F2} m (allowed {scanMinDistance:F1}-{scanMaxDistance:F1} m)");
+            DebugOverlay.Line($"Angle: {debugViewingAngle:F1}\u00B0 / {scanMaxAngleDegrees:F1}\u00B0 | Turn: {smoothedTurnSpeed:F0}\u00B0/s");
+            DebugOverlay.Line($"Heading: {debugHeading:F1}\u00B0 | Accum: {(debugAccumProgress * 100f):F0}%");
+            DebugOverlay.Line($"Status: {debugStatusMessage}");
+            DebugOverlay.Line($"Map relocalized: {(IsRelocalized ? $"YES ({ActiveAnchorId})" : "NO")}");
+            DebugOverlay.Line($"Last correction: \u0394Pos={debugLastPosCorrection.magnitude:F2} m, \u0394Yaw={debugLastYawCorrection:F1}\u00B0");
 
             if (HasPendingCorrection)
             {
-                GUILayout.Space(5);
+                GUILayout.Space(8f);
+                Color previousColor = GUI.color;
                 GUI.color = Color.yellow;
-                GUILayout.Label($"<b>SUSPICIOUS RE-SCAN DETECTED!</b>");
-                GUILayout.Label(
-                    $"Dist Error: {PendingCorrection.horizontalDistanceDiscrepancy:F2}m | Yaw Error: {PendingCorrection.yawDiscrepancyDegrees:F1}°"
-                );
-                GUI.color = Color.white;
+                DebugOverlay.Line("<b>SUSPICIOUS RE-SCAN DETECTED</b>");
+                DebugOverlay.Line($"Dist error: {PendingCorrection.horizontalDistanceDiscrepancy:F2} m | Yaw error: {PendingCorrection.yawDiscrepancyDegrees:F1}\u00B0");
+                GUI.color = previousColor;
+
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button("Confirm Overwrite", GUILayout.Height(35)))
+                if (DebugOverlay.ActionButton("Confirm Overwrite"))
                 {
                     ConfirmPendingRelocalization();
                 }
-                if (GUILayout.Button("Dismiss", GUILayout.Height(35)))
+                if (DebugOverlay.ActionButton("Dismiss"))
                 {
                     DismissPendingRelocalization();
                 }
                 GUILayout.EndHorizontal();
             }
-
-            GUILayout.EndArea();
-            GUI.matrix = origMatrix;
         }
 #endif
     }

@@ -1,8 +1,12 @@
+using System.Collections.Generic;
 using CampusNavigation.Data;
 using CampusNavigation.Localization;
 using CampusNavigation.Pathfinding;
 using CampusNavigation.Admin;
 using UnityEngine;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+using CampusNavigation.Diagnostics;
+#endif
 
 public class QRDebugMenu : MonoBehaviour
 {
@@ -10,86 +14,99 @@ public class QRDebugMenu : MonoBehaviour
     private bool showDebugMenu = true;
 
     #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        private void OnGUI()
+        private const int NodesPerPage = 6;
+        private int page;
+        private int pendingPage = -1;
+        private readonly List<CampusNode> scanTargets = new List<CampusNode>();
+
+        /// <summary>True when the debug menu is allowed (Inspector: Show Debug Menu).</summary>
+        public bool DebugMenuEnabled => showDebugMenu;
+
+        /// <summary>Debug menu content, drawn by CampusNavigation.Diagnostics.DebugOverlay ("Menu" button).</summary>
+        public void DrawDebugPanel()
         {
-            if (!showDebugMenu)
-                return;
-
-            // Custom styles for large touch-friendly buttons and readable text
-            GUIStyle buttonStyle = new GUIStyle(GUI.skin.button)
+            // Apply a page change from the previous pass (changing what is drawn mid-pass breaks IMGUI layout)
+            if (pendingPage >= 0 && Event.current.type == EventType.Layout)
             {
-                fontSize = 22,
-                alignment = TextAnchor.MiddleCenter,
-            };
+                page = pendingPage;
+                pendingPage = -1;
+            }
 
-            GUIStyle headerStyle = new GUIStyle(GUI.skin.box)
-            {
-                fontSize = 24,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-            };
+            DebugOverlay.Header("AR Navigation Debug");
 
-            GUIStyle statusStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 20,
-                fontStyle = FontStyle.Italic,
-                alignment = TextAnchor.MiddleCenter
-            };
-
-            GUIStyle labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 20 };
-
-            // Main Debug Area
-            GUILayout.BeginArea(new Rect(20, 120, 480, 800));
-        
-            GUILayout.Label("AR NAVIGATION DEBUG", headerStyle, GUILayout.Height(50));
-        
-            // Relocalization Status
+            // Relocalization status
             bool isReloc = QRAnchorRelocalizer.Instance != null && QRAnchorRelocalizer.Instance.IsRelocalized;
-            string status = isReloc ? $"<color=green>✓ RELOCALIZED ({QRAnchorRelocalizer.Instance.ActiveAnchorId})</color>" : "<color=red>✗ NOT RELOCALIZED</color>";
-            GUILayout.Label(status, statusStyle, GUILayout.Height(40));
+            string status = isReloc
+                ? $"<color=#4CD964>\u2713 RELOCALIZED ({QRAnchorRelocalizer.Instance.ActiveAnchorId})</color>"
+                : "<color=#FF6B6B>\u2717 NOT RELOCALIZED</color>";
+            DebugOverlay.Line(status);
 
-            if (GUILayout.Button("Reset Relocalization", buttonStyle, GUILayout.Height(50)))
+            if (DebugOverlay.ActionButton("Reset Relocalization"))
             {
                 QRAnchorRelocalizer.Instance?.ResetRelocalization();
             }
-        
-            GUILayout.Space(15);
 
-            // Recording Actions (If in Editor)
+            // Recording actions
             var recorder = CampusNavigation.Admin.NodeRecorder.Instance;
             if (recorder != null && recorder.IsRecording)
             {
-                GUILayout.Label("<b>Recording Controls</b>", labelStyle);
-                if (GUILayout.Button("Simulate Record QR Anchor", buttonStyle, GUILayout.Height(60)))
+                GUILayout.Space(8f);
+                DebugOverlay.Line("<b>Recording controls</b>");
+                if (DebugOverlay.ActionButton("Simulate Record QR Anchor"))
                 {
                     recorder.RecordQRAnchor("DEBUG_QR_PAYLOAD", "Debug Anchor");
                 }
-                GUILayout.Space(15);
             }
 
-            GUILayout.Label("<b>Simulate QR Scan at Node:</b>", labelStyle);
+            GUILayout.Space(8f);
+            DebugOverlay.Line("<b>Simulate QR scan at node:</b>");
 
             if (MapDataManager.Instance?.CurrentMap?.nodes == null)
             {
-                GUILayout.Label("No map loaded.", labelStyle);
-                GUILayout.EndArea();
+                DebugOverlay.Line("No map loaded.");
                 return;
             }
 
-            // List nodes to snap to
+            scanTargets.Clear();
             foreach (var node in MapDataManager.Instance.CurrentMap.nodes)
             {
                 if (node.nodeType == NodeType.Destination || node.nodeType == NodeType.QRAnchor)
+                    scanTargets.Add(node);
+            }
+
+            if (scanTargets.Count == 0)
+            {
+                DebugOverlay.Line("No destinations or QR anchors in the map yet.");
+                return;
+            }
+
+            // Paged list (touch-friendly; no scrolling needed)
+            int pages = (scanTargets.Count + NodesPerPage - 1) / NodesPerPage;
+            page = Mathf.Clamp(page, 0, pages - 1);
+            int first = page * NodesPerPage;
+            int last = Mathf.Min(first + NodesPerPage, scanTargets.Count);
+            for (int i = first; i < last; i++)
+            {
+                if (DebugOverlay.ActionButton($"Scan: {scanTargets[i].label}"))
                 {
-                    if (GUILayout.Button($"Scan: {node.label}", buttonStyle, GUILayout.Height(60)))
-                    {
-                        SimulateScan(node);
-                    }
-                    GUILayout.Space(8);
+                    SimulateScan(scanTargets[i]);
                 }
             }
 
-            GUILayout.EndArea();
+            if (pages > 1)
+            {
+                GUILayout.BeginHorizontal();
+                if (DebugOverlay.ActionButton("< Prev") && page > 0)
+                {
+                    pendingPage = page - 1;
+                }
+                DebugOverlay.Line($"  {page + 1} / {pages}  ");
+                if (DebugOverlay.ActionButton("Next >") && page < pages - 1)
+                {
+                    pendingPage = page + 1;
+                }
+                GUILayout.EndHorizontal();
+            }
         }
 
         private void SimulateScan(CampusNode node)

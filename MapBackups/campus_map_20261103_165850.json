@@ -1,0 +1,112 @@
+{
+    "mapVersion": "1.0.0",
+    "campusName": "BSU_MainCampus_Map",
+    "savedTimestamp": 1793682060305,
+    "originLatitude": 16.455399791778836,
+    "originLongitude": 120.59009973059622,
+    "originAltitude": 15.0,
+    "nodes": [
+        {
+            "id": "node_0001",
+            "label": "Start Point",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "latitude": 16.455399791778836,
+            "longitude": 120.59009973059622,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1793642366287,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 4.676510810852051,
+                "y": 87.0787582397461,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0002",
+            "label": "Waypoint",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 0.037247780710458758,
+                "y": 0.0,
+                "z": -0.01945205219089985
+            },
+            "latitude": 16.455399616744776,
+            "longitude": 120.59010007919687,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1793682000436,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 26.449575424194337,
+                "y": 267.17120361328127,
+                "z": 0.0000019071778751822422
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0003",
+            "label": "Waypoint",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 0.08144374936819077,
+                "y": 0.0,
+                "z": 0.014245624653995037
+            },
+            "latitude": 16.455399919964255,
+            "longitude": 120.5901004928254,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1793682026872,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 27.595685958862306,
+                "y": 269.46343994140627,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0004",
+            "label": "yow",
+            "nodeType": 2,
+            "localPosition": {
+                "x": 0.023049084469676019,
+                "y": 0.0,
+                "z": 0.019923726096749307
+            },
+            "latitude": 16.45539997105712,
+            "longitude": 120.59009994631178,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 50,
+            "recordedTimestamp": 1793682058639,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 26.45022964477539,
+                "y": 182.37477111816407,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        }
+    ],
+    "edges": [
+        {
+            "id": "edge_node_0003_node_0004",
+            "fromNodeId": "node_0003",
+            "toNodeId": "node_0004",
+            "distance": 0.10000000149011612,
+            "isAccessible": true,
+            "isStairs": false
+        }
+    ]
+}

@@ -3,7 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using CampusNavigation.Data;
 using CampusNavigation.Localization;
-using CampusNavigation.Sensors;
+using CampusNavigation.UI;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 
@@ -24,43 +24,39 @@ namespace CampusNavigation.Admin
         }
 
         [Header("Recording Parameters")]
-        [Tooltip("Minimum distance in meters (GPS surface distance) between recorded breadcrumbs.")]
+        [Tooltip("Distance in meters walked (measured by AR tracking) between auto-dropped breadcrumbs.")]
         [SerializeField]
-        private float nodeDropInterval = 8.0f;
+        private float nodeDropInterval = 3.0f;
         public float NodeDropInterval => nodeDropInterval;
-
-        [Tooltip("Maximum allowed GPS horizontal accuracy (in meters) to drop or record a node.")]
-        [SerializeField]
-        private float maxAllowedAccuracyMeters = 10.0f;
 
         [Tooltip("Height of marker center above ground, meters.")]
         [SerializeField] private float markerMountHeight = 1.4f;
 
-        [Tooltip("Camera height above ground, meters. Used when GpsRelocalizer is unavailable.")]
+        [Tooltip("Camera height above ground, meters, while the phone is held for recording. Nodes are placed this far below the camera.")]
         [SerializeField] private float phoneHoldHeight = 1.4f;
 
-        [Header("Multi-Sample GPS Averaging")]
-        [Tooltip("Seconds of GPS fixes collected for the median position when marking destinations (20-30 s recommended; values below 20 are raised to 20 at runtime).")]
-        [SerializeField]
-        private float sampleDurationSeconds = 25.0f;
+        /// <summary>Camera height above ground used to find the ground point under the phone.</summary>
+        public float PhoneHoldHeight => phoneHoldHeight;
 
-        [Tooltip("Interval in seconds between polls of the GPS service during the median window.")]
+        [Tooltip("Mark Landmark places the landmark this many meters in front of the phone (along the ground, in the direction the phone faces), e.g. at the door you are facing. 0 = where you stand.")]
         [SerializeField]
-        private float sampleIntervalSeconds = 0.5f;
-
-        // Minimum median window. Guards against an older serialized value (previous default was 4 s),
-        // which could never collect the 10 distinct fixes required.
-        private const float MIN_SAMPLE_DURATION_SECONDS = 20.0f;
-        private const int MIN_DISTINCT_FIXES = 10;
+        [Range(0f, 5f)]
+        private float landmarkForwardOffset = 1.5f;
 
         // Graph-hygiene exclusions shared by LinkToNearestJunction and SplitNearestEdge
         private const int RECENT_NODE_EXCLUSION_COUNT = 5;
         private const int NEARBY_HOP_EXCLUSION = 3;
+        // A final "end here" node closer than this to the last breadcrumb adds nothing
+        private const float MIN_FINAL_NODE_DISTANCE = 1.0f;
 
         [Header("Graph Stitching Settings")]
         [Tooltip("Search radius in meters when manually linking to an existing nearby junction.")]
         [SerializeField]
         private float manualJunctionLinkRadius = 12.0f;
+
+        [Tooltip("When a new recording session starts without a chosen resume node, its first node is joined to the nearest existing path node within this radius (meters).")]
+        [SerializeField]
+        private float autoJoinRadius = 5.0f;
 
         [Header("References")]
         [Tooltip("Reference to the AR Camera. If null, Camera.main is used.")]
@@ -78,10 +74,31 @@ namespace CampusNavigation.Admin
 
         // Recording state
         public bool IsRecording { get; private set; }
-        public bool IsSampling { get; private set; }
         public bool IsDialogOpen { get; set; } // Flag to pause auto-drop while dialogs are open
-        public float SamplingProgress { get; private set; } // 0.0 to 1.0
         public int RecordedNodeCount => currentRecordedMap?.nodes.Count ?? 0;
+
+        /// <summary>The node the next breadcrumb will connect from (null when not recording).</summary>
+        public CampusNode LastRecordedNode => IsRecording ? lastRecordedNode : null;
+
+        /// <summary>Marker prefab used for node visuals (NodeEditor reuses it).</summary>
+        public GameObject NodeMarkerPrefab => nodeDebugMarkerPrefab;
+
+        /// <summary>True after Undo Last Dot: no breadcrumbs drop until ResumeBreadcrumbs().</summary>
+        public bool IsBreadcrumbPaused { get; private set; }
+
+        /// <summary>True when Undo Last Dot can remove a node created in this recording session.</summary>
+        public bool CanUndoLastNode =>
+            IsRecording && undoStack.Count > 0
+            && !string.IsNullOrEmpty(undoStack[undoStack.Count - 1].previousNodeId);
+
+        // Nodes created this session, newest last, with the node each one was connected from.
+        // Cleared at session start/stop and after Link Junction / Join Path (those change existing edges).
+        private struct UndoEntry
+        {
+            public string nodeId;
+            public string previousNodeId;
+        }
+        private readonly List<UndoEntry> undoStack = new List<UndoEntry>();
         public int RecordedEdgeCount => currentRecordedMap?.edges.Count ?? 0;
         public float DistanceToNextDrop { get; private set; }
 
@@ -89,15 +106,14 @@ namespace CampusNavigation.Admin
         private int nodesSinceAutosave;
         private CampusNode lastRecordedNode;
         private List<GameObject> spawnedDebugMarkers = new List<GameObject>();
-        private Coroutine bootstrapRoutine;
 
-        /// <summary>True while a fresh-map recording is waiting for its first good GPS/compass fix.</summary>
-        public bool IsBootstrapping => bootstrapRoutine != null;
+        // True while recording a fresh map: its frame was defined at Start (camera position/heading),
+        // so anchors can be recorded before any QR scan.
+        private bool isFreshMapSession;
 
         public event Action<CampusNode> OnNodeRecorded;
         public event Action<CampusEdge> OnEdgeRecorded;
         public event Action OnRecordingStateChanged;
-        public event Action<float> OnSamplingProgressChanged;
         public event Action<string> OnRecordingError;
 
         private void Start()
@@ -121,19 +137,6 @@ namespace CampusNavigation.Admin
         /// </summary>
         public void StartRecording(string startNodeId = null, string mapName = "BSU_MainCampus_Map")
         {
-            // A fresh-map bootstrap is still waiting for GPS: a second start would replace currentRecordedMap mid-wait
-            if (bootstrapRoutine != null)
-            {
-                FailStart("Recording is already starting. Waiting for a good GPS fix.");
-                return;
-            }
-
-            if (AndroidSensorManager.Instance == null || AndroidSensorManager.Instance.Status != SensorStatus.Ready)
-            {
-                FailStart("GPS is not ready. Wait for sensor initialization.");
-                return;
-            }
-
             if (arCameraTransform == null && Camera.main != null)
             {
                 arCameraTransform = Camera.main.transform;
@@ -155,11 +158,7 @@ namespace CampusNavigation.Admin
             if (isAppending)
             {
                 currentRecordedMap = MapDataManager.Instance.CurrentMap;
-                if (currentRecordedMap.originLatitude == 0)
-                {
-                    FailStart("Cannot append to a map with no GPS origin.");
-                    return;
-                }
+                isFreshMapSession = false;
 
                 // QR anchors are side spurs; a breadcrumb chain must never start from one
                 if (!string.IsNullOrEmpty(startNodeId))
@@ -172,29 +171,36 @@ namespace CampusNavigation.Admin
                     }
                 }
 
-                // Block if MapRoot is not aligned (QR or GPS snap)
-                bool isAligned = (QRAnchorRelocalizer.Instance != null && QRAnchorRelocalizer.Instance.IsRelocalized) ||
-                                 (GpsRelocalizer.Instance != null && GpsRelocalizer.Instance.HasPerformedInitialSnap);
-                
+                // Appending requires a QR scan: QR signs are the only way the phone knows where the map is,
+                // so without one the new section would not line up with the existing path.
+                bool isAligned = QRAnchorRelocalizer.Instance != null && QRAnchorRelocalizer.Instance.IsRelocalized;
                 if (!isAligned)
                 {
-                    FailStart("MapRoot is not aligned. Scan a QR or wait for GPS snap before appending.");
+                    FailStart("Scan a campus QR code before adding to the map.");
                     return;
+                }
+
+                if (!CampusMapData.IsArRecordedMap(currentRecordedMap))
+                {
+                    string legacyMsg = "This map was recorded with an old GPS-based version of the app. New sections won't line up with it. " +
+                        "Clear the map and re-record for accurate routes.";
+                    Debug.LogWarning($"[NodeRecorder] {legacyMsg} (mapVersion={currentRecordedMap.mapVersion})");
+                    OnRecordingError?.Invoke(legacyMsg);
                 }
 
                 Debug.Log($"[NodeRecorder] Appending to existing map with {currentRecordedMap.nodes.Count} nodes.");
             }
             else
             {
-                // Fresh map setup: Exempt from alignment guard, we set the origin here.
+                // Fresh map setup: exempt from the QR alignment guard; the map's frame starts where the camera is.
                 currentRecordedMap = new CampusMapData
                 {
                     campusName = mapName,
-                    mapVersion = "1.0.0",
+                    mapVersion = CampusMapData.AR_RECORDED_MAP_VERSION,
                 };
 
-                // For a brand new map, we wait for the first good accuracy fix to bootstrap.
-                bootstrapRoutine = StartCoroutine(BootstrapFreshMapRoutine());
+                // Start immediately: node positions come from AR tracking.
+                BootstrapFinish();
                 return;
             }
 
@@ -210,59 +216,41 @@ namespace CampusNavigation.Admin
 
             ClearDebugMarkers();
             IsRecording = true;
+            ScreenAwake.Acquire("recording"); // keep the screen on while walking a path
             nodesSinceAutosave = 0;
+            ResetUndoHistory();
             Debug.Log("[NodeRecorder] Recording session started.");
             OnRecordingStateChanged?.Invoke();
 
             // If no start node specified and appending, record initial waypoint at current location
+            // and join it to the nearest existing path node so the new section isn't a disconnected island.
             if (lastRecordedNode == null)
             {
-                RecordNode(NodeType.Waypoint, isAppending ? "Waypoint" : "Start Point");
-            }
-        }
-
-        private IEnumerator BootstrapFreshMapRoutine()
-        {
-            try
-            {
-                Debug.Log("[NodeRecorder] Waiting for high-accuracy GPS fix to bootstrap fresh map...");
-                float timeout = 60f;
-                float elapsed = 0f;
-
-                while (elapsed < timeout)
+                CampusNode joinTarget = null;
+                if (isAppending && TryGetCameraGroundLocalPosition(out Vector3 startLocalPos))
                 {
-                    if (AndroidSensorManager.Instance != null && AndroidSensorManager.Instance.Status == SensorStatus.Ready)
+                    CampusNode nearest = FindNearestNonAnchorNode(startLocalPos);
+                    if (nearest != null)
                     {
-                        if (AndroidSensorManager.Instance.HorizontalAccuracy <= maxAllowedAccuracyMeters)
+                        float joinDist = HorizontalDistance(nearest.localPosition, startLocalPos);
+                        if (joinDist <= autoJoinRadius)
                         {
-                            // Check compass stability
-                            float heading = AndroidSensorManager.Instance.CurrentHeading;
-                            yield return new WaitForSeconds(1f);
-                            elapsed += 1f;
-
-                            if (Mathf.Abs(Mathf.DeltaAngle(heading, AndroidSensorManager.Instance.CurrentHeading)) <= 10f)
-                            {
-                                // Success! Clear the guard first so BootstrapFinish's state event sees IsBootstrapping == false
-                                bootstrapRoutine = null;
-                                BootstrapFinish();
-                                yield break;
-                            }
-                            Debug.LogWarning("[NodeRecorder] Compass unstable, continuing wait...");
-                            continue;
+                            joinTarget = nearest;
+                            Debug.Log($"<color=yellow>[NodeRecorder] Auto-joining new section to {nearest.label} ({nearest.id}), {joinDist:F1} m away.</color>");
+                        }
+                        else
+                        {
+                            string msg = $"New section is not connected: nearest path point is {joinDist:F0} m away (limit {autoJoinRadius:F0} m). " +
+                                "Start recording from an existing point, or use Link to Junction later.";
+                            Debug.LogWarning($"[NodeRecorder] {msg}");
+                            OnRecordingError?.Invoke(msg);
                         }
                     }
-
-                    yield return new WaitForSeconds(1f);
-                    elapsed += 1f;
                 }
 
-                bootstrapRoutine = null;
-                FailStart("GPS timeout — move outdoors");
-            }
-            finally
-            {
-                // Covers every exit path (success, timeout, coroutine stopped) so a new start is never blocked forever
-                bootstrapRoutine = null;
+                // AddNodeToMap creates the edge from lastRecordedNode to the new node
+                lastRecordedNode = joinTarget;
+                RecordNode(NodeType.Waypoint, isAppending ? "Waypoint" : "Start Point");
             }
         }
 
@@ -277,37 +265,32 @@ namespace CampusNavigation.Admin
             OnRecordingStateChanged?.Invoke();
         }
 
+        /// <summary>
+        /// Starts a fresh map right away. The map's frame starts at the ground under the camera, with its
+        /// forward (+Z) axis along the direction the camera faces. QR anchors recorded in this session
+        /// later restore this frame on any phone, so no GPS or compass is needed.
+        /// </summary>
         private void BootstrapFinish()
         {
-            if (AndroidSensorManager.Instance == null || currentRecordedMap == null) return;
+            if (currentRecordedMap == null) return;
 
-            // 1. Set origin
-            currentRecordedMap.originLatitude = AndroidSensorManager.Instance.CurrentLatitude;
-            currentRecordedMap.originLongitude = AndroidSensorManager.Instance.CurrentLongitude;
-            currentRecordedMap.originAltitude = AndroidSensorManager.Instance.CurrentAltitude;
-
-            // 2. Initialize MapRoot alignment
             if (mapRoot != null && arCameraTransform != null)
             {
                 float cameraYaw = arCameraTransform.eulerAngles.y;
-                float compassHeading = AndroidSensorManager.Instance.CurrentHeading;
-                float mapRootYaw = (cameraYaw - compassHeading);
-
-                mapRoot.rotation = Quaternion.Euler(0f, mapRootYaw, 0f);
-                float holdHeight = GpsRelocalizer.Instance != null
-                    ? GpsRelocalizer.Instance.PhoneHoldHeight
-                    : phoneHoldHeight;
+                mapRoot.rotation = Quaternion.Euler(0f, cameraYaw, 0f);
                 mapRoot.position = new Vector3(arCameraTransform.position.x,
-                    arCameraTransform.position.y - holdHeight, arCameraTransform.position.z);
-                
+                    arCameraTransform.position.y - phoneHoldHeight, arCameraTransform.position.z);
+
                 MapDataManager.Instance?.SetCurrentMap(currentRecordedMap);
-                GpsRelocalizer.Instance?.MarkExternallyAligned();
-                Debug.Log("[NodeRecorder] Fresh map MapRoot initialized and aligned to GPS/Compass.");
+                Debug.Log("[NodeRecorder] Fresh map MapRoot initialized at the camera position and facing direction.");
             }
 
+            isFreshMapSession = true;
             ClearDebugMarkers();
             IsRecording = true;
+            ScreenAwake.Acquire("recording"); // keep the screen on while walking a path
             nodesSinceAutosave = 0;
+            ResetUndoHistory();
             Debug.Log("[NodeRecorder] Fresh map recording session started.");
             OnRecordingStateChanged?.Invoke();
 
@@ -316,41 +299,13 @@ namespace CampusNavigation.Admin
 
         private void Update()
         {
-            if (!IsRecording || lastRecordedNode == null || IsSampling || IsDialogOpen)
+            if (!IsRecording || lastRecordedNode == null || IsDialogOpen || IsBreadcrumbPaused)
                 return;
 
-            float currentAccuracy = 999f;
-            bool hasLiveGps = AndroidSensorManager.Instance != null && AndroidSensorManager.Instance.IsGpsRunning;
-            if (hasLiveGps)
+            // Distance walked since the last node, measured with AR tracking.
+            if (TryGetCameraGroundLocalPosition(out Vector3 currentLocalPos))
             {
-                currentAccuracy = AndroidSensorManager.Instance.HorizontalAccuracy;
-                // Accuracy gate for live hardware GPS
-                if (currentAccuracy > maxAllowedAccuracyMeters)
-                    return;
-            }
-
-            // Calculate distance since last recorded node:
-            // Prefer GPS distance if valid non-zero GPS coordinates exist on both points,
-            // otherwise compute distance using camera position in MapRoot local space.
-            double currLat = hasLiveGps ? AndroidSensorManager.Instance.CurrentLatitude : 0.0;
-            double currLon = hasLiveGps ? AndroidSensorManager.Instance.CurrentLongitude : 0.0;
-
-            if (Math.Abs(lastRecordedNode.latitude) > 0.0001 && Math.Abs(currLat) > 0.0001 &&
-                Math.Abs(lastRecordedNode.longitude) > 0.0001 && Math.Abs(currLon) > 0.0001)
-            {
-                DistanceToNextDrop = CampusMapData.CalculateDistanceMeters(
-                    lastRecordedNode.latitude,
-                    lastRecordedNode.longitude,
-                    currLat,
-                    currLon
-                );
-            }
-            else if (arCameraTransform != null)
-            {
-                Vector3 currentCamLocalPos = mapRoot != null
-                    ? mapRoot.InverseTransformPoint(arCameraTransform.position)
-                    : arCameraTransform.position;
-                DistanceToNextDrop = Vector3.Distance(lastRecordedNode.localPosition, currentCamLocalPos);
+                DistanceToNextDrop = HorizontalDistance(lastRecordedNode.localPosition, currentLocalPos);
             }
             else
             {
@@ -360,7 +315,7 @@ namespace CampusNavigation.Admin
             if (DistanceToNextDrop >= nodeDropInterval)
             {
                 Debug.Log(
-                    $"<color=green>[NodeRecorder] ★ AUTO-DROPPED BREADCRUMB</color> - Distance={DistanceToNextDrop:F1}m (GPS Accuracy={currentAccuracy:F1}m)"
+                    $"<color=green>[NodeRecorder] ★ AUTO-DROPPED BREADCRUMB</color> - Distance={DistanceToNextDrop:F1}m"
                 );
                 RecordNode(NodeType.Waypoint);
             }
@@ -377,23 +332,13 @@ namespace CampusNavigation.Admin
                 return null;
             }
 
-            double lat = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.CurrentLatitude : 0.0;
-            double lon = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.CurrentLongitude : 0.0;
-            float alt = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.CurrentAltitude : 0f;
-            float acc = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.HorizontalAccuracy : 999f;
-
-            Vector3 derivedLocalPos = DeriveLocalPosition(lat, lon);
+            Vector3 derivedLocalPos = DeriveLocalPosition();
 
             CampusNode newNode = new CampusNode
             {
                 id = NextNodeId(),
                 label = string.IsNullOrEmpty(label) ? $"Node {currentRecordedMap.nodes.Count + 1}" : label,
                 nodeType = type,
-                latitude = lat,
-                longitude = lon,
-                altitude = alt,
-                horizontalAccuracy = acc,
-                sampleCount = 1,
                 recordedTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 localPosition = derivedLocalPos,
                 qrPayload = qrPayload,
@@ -434,14 +379,14 @@ namespace CampusNavigation.Admin
             }
 
 #if !UNITY_EDITOR
-            // On device, MapRoot must be aligned (QR or GPS snap) or the anchor would be stored in the wrong frame.
+            // On device, MapRoot must be aligned or the anchor would be stored in the wrong frame:
+            // either this is a fresh map (its frame started with this session) or a QR sign was scanned.
             // Skipped in the Editor so simulated recording keeps working.
-            bool isAligned =
-                (QRAnchorRelocalizer.Instance != null && QRAnchorRelocalizer.Instance.IsRelocalized)
-                || (GpsRelocalizer.Instance != null && GpsRelocalizer.Instance.HasPerformedInitialSnap);
+            bool isAligned = isFreshMapSession
+                || (QRAnchorRelocalizer.Instance != null && QRAnchorRelocalizer.Instance.IsRelocalized);
             if (!isAligned)
             {
-                string alignMsg = "MapRoot is not aligned. Scan a QR or wait for GPS snap before recording an anchor.";
+                string alignMsg = "The map isn't lined up yet. Scan a campus QR code before recording an anchor.";
                 Debug.LogWarning($"[NodeRecorder] {alignMsg}");
                 OnRecordingError?.Invoke(alignMsg);
                 return null;
@@ -504,7 +449,36 @@ namespace CampusNavigation.Admin
             Vector3 localPos;
             float localHeading;
 
-            if (targetImage != null)
+            // Prefer the scanner's steady reading (same quality gates as a visitor's scan: distance, angle,
+            // slow turning, 1.5 s hold, consistent readings). An anchor recorded from a single angled frame
+            // would shift every visitor who scans this sign.
+            string wantedMarker = string.IsNullOrEmpty(qrPayload) && targetImage != null
+                ? targetImage.referenceImage.name
+                : qrPayload;
+            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
+            if (scanner != null
+                && scanner.TryGetStableMeasurement(wantedMarker, out string measuredMarker, out Vector3 measuredWorldPos, out float measuredWorldHeading))
+            {
+                localPos = mapRoot != null ? mapRoot.InverseTransformPoint(measuredWorldPos) : measuredWorldPos;
+                localHeading = mapRoot != null
+                    ? Mathf.DeltaAngle(mapRoot.eulerAngles.y, measuredWorldHeading)
+                    : measuredWorldHeading;
+                if (string.IsNullOrEmpty(qrPayload))
+                    qrPayload = measuredMarker;
+                Debug.Log($"[NodeRecorder] QR anchor '{qrPayload}' recorded from a steady reading.");
+            }
+#if !UNITY_EDITOR
+            else if (scanner != null)
+            {
+                string holdMsg = targetImage != null
+                    ? $"Not steady yet. {scanner.ScanHint} Wait until it says \"Ready\", then press Record QR Anchor."
+                    : "No QR code in view. Hold the phone straight in front of the QR code, about an arm's length away, and turn slowly.";
+                Debug.LogWarning($"[NodeRecorder] {holdMsg}");
+                OnRecordingError?.Invoke(holdMsg);
+                return null;
+            }
+#endif
+            else if (targetImage != null)
             {
                 localPos = mapRoot != null ? mapRoot.InverseTransformPoint(targetImage.transform.position) : targetImage.transform.position;
                 localHeading = CampusMapData.ComputeMarkerHeading(targetImage.transform, mapRoot, out bool isFlat);
@@ -565,11 +539,6 @@ namespace CampusNavigation.Admin
                 qrPayload = qrPayload,
                 qrFacingEuler = new Vector3(0f, localHeading, 0f),
                 anchorVersion = CampusMapData.CURRENT_ANCHOR_VERSION,
-                latitude = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.CurrentLatitude : 0,
-                longitude = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.CurrentLongitude : 0,
-                altitude = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.CurrentAltitude : 0,
-                horizontalAccuracy = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.HorizontalAccuracy : 999f,
-                sampleCount = 1,
                 recordedTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             };
 
@@ -628,21 +597,21 @@ return nearest;
         }
 
         /// <summary>
-        /// Marks a destination (Office, Facility) by median GPS samples over a multi-second window.
+        /// Marks a destination (Office, Facility) instantly at the AR-tracked ground point under the camera.
         /// </summary>
         public void MarkDestination(string destinationName)
         {
             if (!IsRecording) return;
-            StartCoroutine(SampleAndRecordRoutine(NodeType.Destination, destinationName, null, null));
+            RecordDestinationNode(NodeType.Destination, destinationName, null, null);
         }
 
         /// <summary>
-        /// Helper: Creates a Destination node at user's current averaged position and links it to the provided anchor.
+        /// Helper: Creates a Destination node at the user's current position and links it to the provided anchor.
         /// </summary>
         public void MarkDestinationAtAnchor(string anchorId, string label)
         {
             if (!IsRecording) return;
-            StartCoroutine(SampleAndRecordRoutine(NodeType.Destination, label, null, anchorId));
+            RecordDestinationNode(NodeType.Destination, label, null, anchorId);
         }
 
         /// <summary>
@@ -707,11 +676,55 @@ return nearest;
                     
                     // After manual link, continue from linked node
                     lastRecordedNode = nearest;
+                    ClearUndoAfterGraphEdit("Link Junction");
                     return true;
                 }
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// True if this node is one of the just-recorded nodes (last 5, or within 3 graph hops of the
+        /// current node), using the same rule as Link Junction. The Finish dialog must not suggest these.
+        /// </summary>
+        public bool IsRecentOrNearbyNode(string nodeId)
+        {
+            if (!IsRecording || string.IsNullOrEmpty(nodeId)) return false;
+            return GetRecentAndNearbyNodeIds().Contains(nodeId);
+        }
+
+        // Finish dialog: a dot from this recording is only suggested when the admin really walked a loop
+        private const float LOOP_MIN_WALKED_METERS = 20f;
+        private const float LOOP_MIN_WALK_RATIO = 3f;
+
+        // Distance walked along this recording when each of its dots was dropped (session dots only)
+        private readonly Dictionary<string, float> sessionWalkedAt = new Dictionary<string, float>();
+        private float sessionWalked;
+
+        /// <summary>
+        /// True if the Finish dialog must not suggest this node: it was recorded in this session and the
+        /// admin did not walk a real loop back to it (walked at least LOOP_MIN_WALKED_METERS and at least
+        /// LOOP_MIN_WALK_RATIO times the straight-line distance). Nodes from earlier recordings return false.
+        /// </summary>
+        public bool IsSessionNodeWithoutLoop(CampusNode node, Vector3 userLocalPos)
+        {
+            if (!IsRecording || node == null || lastRecordedNode == null) return false;
+            if (!sessionWalkedAt.TryGetValue(node.id, out float walkedAtNode)) return false;
+
+            float walkedSince = sessionWalked
+                                + HorizontalDistance(lastRecordedNode.localPosition, userLocalPos)
+                                - walkedAtNode;
+            float straight = HorizontalDistance(node.localPosition, userLocalPos);
+            bool isLoop = walkedSince >= LOOP_MIN_WALKED_METERS && walkedSince >= LOOP_MIN_WALK_RATIO * straight;
+            return !isLoop;
+        }
+
+        private bool AreNodesConnected(string a, string b)
+        {
+            if (currentRecordedMap?.edges == null) return false;
+            return currentRecordedMap.edges.Exists(e =>
+                (e.fromNodeId == a && e.toNodeId == b) || (e.fromNodeId == b && e.toNodeId == a));
         }
 
         /// <summary>
@@ -771,86 +784,41 @@ return nearest;
             return visited;
         }
 
-        private IEnumerator SampleAndRecordRoutine(NodeType type, string label, string qrPayload, string linkToAnchorId)
+        /// <summary>
+        /// Saves a destination node at the AR-tracked ground point under the camera, optionally linked
+        /// to a QR anchor (and to the nearest walkway node so A* can reach it).
+        /// </summary>
+        private void RecordDestinationNode(NodeType type, string label, string qrPayload, string linkToAnchorId)
         {
-            IsSampling = true;
-            SamplingProgress = 0f;
-            OnSamplingProgressChanged?.Invoke(0f);
-
-            List<double> latSamples = new List<double>();
-            List<double> lonSamples = new List<double>();
-            double lastTimestamp = -1;
-
-            if (sampleDurationSeconds < MIN_SAMPLE_DURATION_SECONDS)
+            if (!TryGetCameraGroundLocalPosition(out Vector3 standingLocalPos))
             {
-                Debug.LogWarning(
-                    $"[NodeRecorder] sampleDurationSeconds ({sampleDurationSeconds:F1}s) is below the {MIN_SAMPLE_DURATION_SECONDS:F0}s minimum; using {MIN_SAMPLE_DURATION_SECONDS:F0}s."
-                );
+                OnRecordingError?.Invoke("Camera not available; can't mark this point.");
+                return;
             }
-            float sampleDuration = Mathf.Max(sampleDurationSeconds, MIN_SAMPLE_DURATION_SECONDS);
-            float sampleInterval = Mathf.Max(0.1f, sampleIntervalSeconds);
-            float elapsed = 0f;
-            while (elapsed < sampleDuration)
+
+            Vector3 markedLocalPos = standingLocalPos;
+            if (landmarkForwardOffset > 0f && TryGetCameraGroundForward(out Vector3 forwardWorld))
             {
-                // Pause sampling if a dialog is open (if required by PLAN 6.2)
-                if (IsDialogOpen)
+                // Keep the walked path: drop a dot where the admin stands, then the landmark goes ahead of it
+                if (lastRecordedNode != null
+                    && HorizontalDistance(lastRecordedNode.localPosition, standingLocalPos) >= MIN_FINAL_NODE_DISTANCE)
                 {
-                    yield return new WaitForSeconds(sampleInterval);
-                    continue;
+                    RecordNode(NodeType.Waypoint);
                 }
 
-                if (AndroidSensorManager.Instance != null && AndroidSensorManager.Instance.IsGpsRunning)
-                {
-                    double ts = AndroidSensorManager.Instance.LastFixTimestamp;
-                    if (ts != lastTimestamp) // Distinct fix check
-                    {
-                        // Only average fixes that meet the recording accuracy gate
-                        if (AndroidSensorManager.Instance.HorizontalAccuracy <= maxAllowedAccuracyMeters)
-                        {
-                            latSamples.Add(AndroidSensorManager.Instance.CurrentLatitude);
-                            lonSamples.Add(AndroidSensorManager.Instance.CurrentLongitude);
-                        }
-                        lastTimestamp = ts;
-                    }
-                }
-
-                elapsed += sampleInterval;
-                SamplingProgress = Mathf.Clamp01(elapsed / sampleDuration);
-                OnSamplingProgressChanged?.Invoke(SamplingProgress);
-                yield return new WaitForSeconds(sampleInterval);
+                Vector3 aheadWorld = arCameraTransform.position - Vector3.up * phoneHoldHeight
+                                     + forwardWorld * landmarkForwardOffset;
+                markedLocalPos = mapRoot != null ? mapRoot.InverseTransformPoint(aheadWorld) : aheadWorld;
+                Debug.Log($"[NodeRecorder] Landmark placed {landmarkForwardOffset:F1} m in front of the phone.");
             }
-
-            IsSampling = false;
-            OnSamplingProgressChanged?.Invoke(1.0f);
-
-            if (latSamples.Count < MIN_DISTINCT_FIXES)
-            {
-                OnRecordingError?.Invoke(
-                    $"Insufficient GPS data. Need >= {MIN_DISTINCT_FIXES} distinct fixes within {maxAllowedAccuracyMeters:F0} m accuracy (got {latSamples.Count})."
-                );
-                yield break;
-            }
-
-            // Median Calculation
-            latSamples.Sort();
-            lonSamples.Sort();
-            double finalLat = latSamples[latSamples.Count / 2];
-            double finalLon = lonSamples[lonSamples.Count / 2];
-
-            Vector3 derivedLocalPos = DeriveLocalPosition(finalLat, finalLon);
 
             CampusNode newNode = new CampusNode
             {
                 id = NextNodeId(),
                 label = string.IsNullOrEmpty(label) ? $"Node {currentRecordedMap.nodes.Count + 1}" : label,
                 nodeType = type,
-                latitude = finalLat,
-                longitude = finalLon,
-                altitude = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.CurrentAltitude : 0f,
-                horizontalAccuracy = AndroidSensorManager.Instance != null ? AndroidSensorManager.Instance.HorizontalAccuracy : 999f,
-                sampleCount = latSamples.Count,
                 recordedTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                localPosition = derivedLocalPos,
+                localPosition = markedLocalPos,
                 qrPayload = qrPayload,
                 qrFacingEuler = arCameraTransform != null ? arCameraTransform.eulerAngles : Vector3.zero,
             };
@@ -861,7 +829,7 @@ return nearest;
                 if (anchor == null)
                 {
                     OnRecordingError?.Invoke("Anchor not found");
-                    yield break;
+                    return;
                 }
 
                 // Find the walkway node BEFORE adding newNode, otherwise the destination would find itself.
@@ -914,19 +882,65 @@ return nearest;
             }
         }
 
-        private Vector3 DeriveLocalPosition(double lat, double lon)
+        /// <summary>
+        /// Node position in MapRoot-local space: the AR-tracked ground point under the camera.
+        /// </summary>
+        private Vector3 DeriveLocalPosition()
         {
-            if (currentRecordedMap != null && currentRecordedMap.originLatitude != 0)
+            if (TryGetCameraGroundLocalPosition(out Vector3 arLocalPos))
             {
-                return currentRecordedMap.GPSToLocal(lat, lon);
+                return arLocalPos;
             }
 
-            if (arCameraTransform != null && mapRoot != null)
-            {
-                return mapRoot.InverseTransformPoint(arCameraTransform.position);
-            }
-
+            Debug.LogWarning("[NodeRecorder] No AR camera available: node placed at the map origin.");
             return Vector3.zero;
+        }
+
+        /// <summary>
+        /// The ground point directly under the AR camera, in MapRoot-local space.
+        /// </summary>
+        private bool TryGetCameraGroundLocalPosition(out Vector3 localPos)
+        {
+            localPos = Vector3.zero;
+            if (arCameraTransform == null && Camera.main != null)
+                arCameraTransform = Camera.main.transform;
+            if (arCameraTransform == null)
+                return false;
+
+            Vector3 groundWorld = arCameraTransform.position - Vector3.up * phoneHoldHeight;
+            localPos = mapRoot != null ? mapRoot.InverseTransformPoint(groundWorld) : groundWorld;
+            return true;
+        }
+
+        /// <summary>
+        /// The direction the phone faces, flattened onto the ground (world space, length 1).
+        /// Tilting the phone up or down does not change it.
+        /// </summary>
+        private bool TryGetCameraGroundForward(out Vector3 forwardWorld)
+        {
+            forwardWorld = Vector3.zero;
+            if (arCameraTransform == null) return false;
+
+            Vector3 forward = arCameraTransform.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.01f)
+            {
+                // Phone pointing almost straight down/up: its top edge shows where the user is facing
+                forward = arCameraTransform.up;
+                forward.y = 0f;
+            }
+            if (forward.sqrMagnitude < 0.0001f) return false;
+
+            forwardWorld = forward.normalized;
+            return true;
+        }
+
+        /// <summary>Horizontal (x/z) distance between two MapRoot-local points.</summary>
+        private static float HorizontalDistance(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
         private void AddNodeToMap(CampusNode newNode)
@@ -954,16 +968,96 @@ return nearest;
                 OnEdgeRecorded?.Invoke(edge);
             }
 
+            if (IsRecording)
+            {
+                undoStack.Add(new UndoEntry { nodeId = newNode.id, previousNodeId = lastRecordedNode?.id });
+
+                if (lastRecordedNode != null)
+                    sessionWalked += HorizontalDistance(lastRecordedNode.localPosition, newNode.localPosition);
+                sessionWalkedAt[newNode.id] = sessionWalked;
+            }
+
             lastRecordedNode = newNode;
             CountNodeForAutosave();
 
-            if (arCameraTransform != null)
+            // NodeEditor draws every node on the ground; the old camera-height markers would duplicate them
+            if (arCameraTransform != null && NodeEditor.Instance == null)
                 SpawnDebugMarker(arCameraTransform.position);
 
             Debug.Log(
                 $"<color=cyan>[NodeRecorder] ✓ RECORDED NODE: </color> ID={newNode.id} | Type={newNode.nodeType} | Label='{newNode.label}'"
             );
             OnNodeRecorded?.Invoke(newNode);
+        }
+
+        /// <summary>
+        /// Removes the newest node recorded in this session (and its edges) and continues from the node
+        /// it was connected from. Breadcrumbs pause until ResumeBreadcrumbs(), so the admin can walk back
+        /// to that node first. The session's first node, earlier sessions, and anything before a
+        /// Link Junction / Join Path cannot be undone.
+        /// </summary>
+        public bool UndoLastNode()
+        {
+            if (!IsRecording || currentRecordedMap == null) return false;
+            if (undoStack.Count == 0)
+            {
+                OnRecordingError?.Invoke("Nothing to undo in this recording.");
+                return false;
+            }
+
+            UndoEntry entry = undoStack[undoStack.Count - 1];
+            if (string.IsNullOrEmpty(entry.previousNodeId))
+            {
+                OnRecordingError?.Invoke("The start point can't be undone. Stop and re-record instead.");
+                return false;
+            }
+
+            CampusNode previous = currentRecordedMap.nodes.Find(n => n.id == entry.previousNodeId);
+            if (previous == null)
+            {
+                undoStack.Clear();
+                OnRecordingError?.Invoke("Undo history is out of date; nothing was removed.");
+                return false;
+            }
+
+            undoStack.RemoveAt(undoStack.Count - 1);
+            currentRecordedMap.nodes.RemoveAll(n => n.id == entry.nodeId);
+            int removedEdges = currentRecordedMap.edges.RemoveAll(e => e.fromNodeId == entry.nodeId || e.toNodeId == entry.nodeId);
+            if (nodesSinceAutosave > 0) nodesSinceAutosave--;
+
+            lastRecordedNode = previous;
+            sessionWalkedAt.Remove(entry.nodeId);
+            sessionWalked = sessionWalkedAt.TryGetValue(previous.id, out float walkedAtPrevious) ? walkedAtPrevious : 0f;
+            DistanceToNextDrop = 0f;
+            IsBreadcrumbPaused = true;
+
+            Debug.Log($"[NodeRecorder] Undo: removed {entry.nodeId} and {removedEdges} edge(s). Continuing from {previous.id}; breadcrumbs paused.");
+            OnRecordingStateChanged?.Invoke();
+            return true;
+        }
+
+        /// <summary>Resumes breadcrumb drops after an Undo.</summary>
+        public void ResumeBreadcrumbs()
+        {
+            if (!IsBreadcrumbPaused) return;
+            IsBreadcrumbPaused = false;
+            Debug.Log("[NodeRecorder] Breadcrumbs resumed.");
+            OnRecordingStateChanged?.Invoke();
+        }
+
+        private void ResetUndoHistory()
+        {
+            undoStack.Clear();
+            sessionWalkedAt.Clear();
+            sessionWalked = 0f;
+            IsBreadcrumbPaused = false;
+        }
+
+        private void ClearUndoAfterGraphEdit(string action)
+        {
+            if (undoStack.Count > 0)
+                Debug.Log($"[NodeRecorder] Undo history cleared after {action} (it changed existing edges).");
+            undoStack.Clear();
         }
 
         /// <summary>
@@ -990,6 +1084,18 @@ return nearest;
                 return false;
             }
 
+            if (target.id == lastRecordedNode.id)
+            {
+                Debug.LogWarning($"[NodeRecorder] Not connecting {target.id} to itself.");
+                return false;
+            }
+
+            if (AreNodesConnected(lastRecordedNode.id, target.id))
+            {
+                Debug.Log($"[NodeRecorder] {lastRecordedNode.id} is already connected to {target.id}; no new edge added.");
+                return true;
+            }
+
             float dist = CampusMapData.CalculateNodeDistance(lastRecordedNode, target);
             if (dist < 0.1f) dist = 0.1f;
 
@@ -1012,27 +1118,31 @@ return nearest;
         /// <summary>
         /// Finalizes and saves the recording.
         /// endNodeId: if provided, links the last recorded node to this existing node to finish the path.
+        /// dropNodeAtCurrentPosition: if true (and no endNodeId), records one last node where the admin
+        /// is standing, so the path reaches the exact stop point (e.g. a building entrance) instead of
+        /// ending at the last breadcrumb, which can be up to nodeDropInterval behind.
         /// </summary>
-        public bool StopAndSaveRecording(string endNodeId = null)
+        public bool StopAndSaveRecording(string endNodeId = null, bool dropNodeAtCurrentPosition = false)
         {
             if (!IsRecording)
                 return false;
-
-            // A sampling coroutine would add its node to a map that was already saved
-            if (IsSampling)
-            {
-                Debug.LogWarning("[NodeRecorder] Cannot stop while GPS sampling is in progress.");
-                OnRecordingError?.Invoke("Wait for sampling to finish");
-                return false;
-            }
 
             if (!string.IsNullOrEmpty(endNodeId))
             {
                 ConnectToExistingNode(endNodeId);
             }
+            else if (dropNodeAtCurrentPosition && lastRecordedNode != null
+                     && TryGetCameraGroundLocalPosition(out Vector3 stopLocalPos)
+                     && HorizontalDistance(lastRecordedNode.localPosition, stopLocalPos) >= MIN_FINAL_NODE_DISTANCE)
+            {
+                RecordNode(NodeType.Waypoint);
+            }
 
             IsRecording = false;
+            ScreenAwake.Release("recording");
+            isFreshMapSession = false;
             nodesSinceAutosave = 0;
+            ResetUndoHistory();
             currentRecordedMap.savedTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             OnRecordingStateChanged?.Invoke();
 
@@ -1153,27 +1263,17 @@ return nearest;
                     lastRecordedNode = targetNode;
                     OnEdgeRecorded?.Invoke(edge);
                     Debug.Log($"[NodeRecorder] Reused endpoint {targetNode.id} instead of splitting.");
+                    ClearUndoAfterGraphEdit("Join Path");
                     return true;
                 }
 
                 // Otherwise insert Intersection node
-                double intersectionLatitude = 0;
-                double intersectionLongitude = 0;
-                if (Math.Abs(nodeA.latitude) > 0.0001 && Math.Abs(nodeA.longitude) > 0.0001 &&
-                    Math.Abs(nodeB.latitude) > 0.0001 && Math.Abs(nodeB.longitude) > 0.0001)
-                {
-                    float t = bestT / segmentLen;
-                    intersectionLatitude = nodeA.latitude + (nodeB.latitude - nodeA.latitude) * t;
-                    intersectionLongitude = nodeA.longitude + (nodeB.longitude - nodeA.longitude) * t;
-                }
                 CampusNode intersection = new CampusNode
                 {
                     id = NextNodeId(),
                     label = "Intersection",
                     nodeType = NodeType.Intersection,
                     localPosition = splitPoint,
-                    latitude = intersectionLatitude,
-                    longitude = intersectionLongitude,
                     recordedTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                 };
                 currentRecordedMap.nodes.Add(intersection);
@@ -1223,6 +1323,7 @@ return nearest;
                 OnEdgeRecorded?.Invoke(recordingLink);
                 
                 Debug.Log($"[NodeRecorder] Split edge {bestEdge.id} and joined path at new Intersection {intersection.id}");
+                ClearUndoAfterGraphEdit("Join Path");
                 return true;
             }
             
