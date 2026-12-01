@@ -8,9 +8,9 @@ namespace CampusNavigation.Admin
 {
     /// <summary>
     /// One walk log (walktests/walk_*.csv from Admin > Walk Log) read back for the Map Editor's "Walks" view:
-    /// where the phone was on the map while walking (only after a QR scan; before that the position means
-    /// nothing), split into pieces at each new scan or tracking reset so jumps aren't drawn as a path, with how far
-    /// it was from the arrow route at each point, and the events (scans, start, arrival, tapped arrival, resets).
+    /// where the phone was on the map while walking (only once the map is aligned; before that the position means
+    /// nothing), split into pieces at each new alignment or tracking reset so jumps aren't drawn as a path, with how far
+    /// it was from the arrow route at each point, and the events (map aligned, start, arrival, tapped arrival, resets).
     /// Positions are CampusModel-local 2D, like the Map Editor's shapes.
     /// </summary>
     public class WalkLogData
@@ -21,7 +21,7 @@ namespace CampusNavigation.Admin
             public float offRoute; // metres from the arrow route; NaN when not navigating
         }
 
-        public enum EventKind { Scan, Start, Arrived, ArrivedTapped, Reset, Other }
+        public enum EventKind { Aligned, Start, Arrived, ArrivedTapped, Reset, Other }
 
         public struct WalkEvent
         {
@@ -52,7 +52,7 @@ namespace CampusNavigation.Admin
             return list;
         }
 
-        /// <summary>Reads a walk log. Null (with a reason) if it isn't one or has no positions after a scan.</summary>
+        /// <summary>Reads a walk log. Null (with a reason) if it isn't one or has no positions while aligned.</summary>
         public static WalkLogData Load(string path, out string error)
         {
             error = null;
@@ -66,13 +66,12 @@ namespace CampusNavigation.Admin
             }
             string[] head = SplitCsv(lines[0]);
             int iClock = Array.IndexOf(head, "clock"), iRow = Array.IndexOf(head, "row"), iNote = Array.IndexOf(head, "note"),
-                iX = Array.IndexOf(head, "x"), iZ = Array.IndexOf(head, "z"), iRel = Array.IndexOf(head, "relocalized"),
-                iAligned = Array.IndexOf(head, "aligned_with"), iDest = Array.IndexOf(head, "destination"),
+                iX = Array.IndexOf(head, "x"), iZ = Array.IndexOf(head, "z"), iRel = Array.IndexOf(head, "aligned"),
+                iDest = Array.IndexOf(head, "destination"),
                 iOff = Array.IndexOf(head, "off_route_m");
 
             var walk = new WalkLogData { FilePath = path };
             List<Sample> piece = null;
-            string lastAligned = null;
             Vector2? last = null;
             for (int li = 1; li < lines.Length; li++)
             {
@@ -80,7 +79,6 @@ namespace CampusNavigation.Admin
                 if (c.Length <= Math.Max(iZ, iRel)) continue;
                 string row = Get(c, iRow), note = Get(c, iNote);
                 bool aligned = Get(c, iRel) == "1";
-                string alignedWith = Get(c, iAligned);
                 bool hasPos = TryF(Get(c, iX), out float x) & TryF(Get(c, iZ), out float z);
                 Vector2 pos = hasPos ? MapEdits.RootToModel2D(new Vector3(x, 0f, z)) : Vector2.zero;
                 string dest = Get(c, iDest);
@@ -96,11 +94,10 @@ namespace CampusNavigation.Admin
                         walk.Destination = note.Substring("Navigation started to ".Length);
                     if (kind != EventKind.Other && aligned && hasPos)
                         walk.Events.Add(new WalkEvent { pos = pos, kind = kind, text = note, clock = Get(c, iClock) });
-                    if (kind == EventKind.Reset || kind == EventKind.Scan) { piece = null; last = null; } // new alignment: break the line
+                    if (kind == EventKind.Reset || kind == EventKind.Aligned) { piece = null; last = null; } // new alignment: break the line
                 }
 
                 if (row != "SAMPLE" || !aligned || !hasPos) { if (!aligned) { piece = null; last = null; } continue; }
-                if (alignedWith != lastAligned) { piece = null; last = null; lastAligned = alignedWith; }
                 if (last.HasValue && Vector2.Distance(last.Value, pos) > 15f) piece = null; // a jump, not a step
                 if (piece == null) { piece = new List<Sample>(); walk.Pieces.Add(piece); }
                 if (last.HasValue && piece.Count > 0) walk.WalkedMetres += Vector2.Distance(last.Value, pos);
@@ -110,7 +107,7 @@ namespace CampusNavigation.Admin
             walk.Pieces.RemoveAll(p => p.Count < 2);
             if (walk.Pieces.Count == 0 && walk.Events.Count == 0)
             {
-                error = "No positions after a QR scan in that log.";
+                error = "No positions while the map was aligned in that log.";
                 return null;
             }
 
@@ -124,7 +121,7 @@ namespace CampusNavigation.Admin
 
         private static EventKind Kind(string note)
         {
-            if (note.StartsWith("Map aligned with", StringComparison.Ordinal)) return EventKind.Scan;
+            if (note.StartsWith("Map aligned", StringComparison.Ordinal)) return EventKind.Aligned;
             if (note.StartsWith("Navigation started", StringComparison.Ordinal)) return EventKind.Start;
             if (note.StartsWith("Arrived (tapped", StringComparison.Ordinal)) return EventKind.ArrivedTapped;
             if (note.StartsWith("Arrived", StringComparison.Ordinal)) return EventKind.Arrived;

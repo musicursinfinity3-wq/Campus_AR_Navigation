@@ -15,12 +15,12 @@ namespace CampusNavigation.EditorTools
     /// <summary>
     /// Round trip with Google Earth (Campus Map Editor buttons):
     /// Export: buildings, walkways, paved and blocked areas (from the selection file and the OSM file) and the scene's
-    /// entrance and QR sign markers as a KML in real latitude/longitude, using the selection's origin and the same
+    /// entrance markers as a KML in real latitude/longitude, using the selection's origin and the same
     /// flat projection the OSM importer uses (so it converts back exactly).
     /// Import: reads a KML edited in Google Earth (or My Maps), matches each shape back by its description (OSM id,
     /// node id) or by name and order, and makes Google Earth's positions the model's: building outlines become
     /// customOutline, changed OSM walkways are hidden and replaced by drawn paths (same width), drawn paths and paved
-    /// / blocked areas get the new points, and markers move (height and QR facing kept: a KML point has no facing).
+    /// / blocked areas get the new points, and entrance markers move (height kept).
     /// Shows the change list first. After it: Save &amp; Import, Export Markers, save the scene.
     /// </summary>
     public static class GoogleEarthKml
@@ -142,16 +142,16 @@ namespace CampusNavigation.EditorTools
             foreach (SelectionExtraArea a in data.blockedAreas)
                 if (a?.points != null && a.points.Length >= 3)
                     Polygon(sb, proj, string.IsNullOrEmpty(a.name) ? "blocked area" : a.name, "Blocked area", "blocked", Points(a.points));
-            sb.Append("</Folder><Folder><name>QR signs and entrances</name>");
+            sb.Append("</Folder><Folder><name>Entrances</name>");
             Transform root = MapRootTransform();
             foreach (CampusModelMarker m in SceneMarkers())
             {
                 Vector3 p = root != null ? root.InverseTransformPoint(m.transform.position) : m.transform.position;
-                bool sign = m.kind == CampusModelMarker.MarkerKind.QRSign;
+                if (!m.IsEntrance) continue; // old QR sign marker
                 string label = string.IsNullOrEmpty(m.label) ? m.gameObject.name : m.label;
                 sb.Append("<Placemark><name>").Append(Esc(label)).Append("</name><description>")
-                  .Append(Esc($"{m.nodeId} ({(sign ? "QR sign" : "destination")})")).Append("</description><styleUrl>#")
-                  .Append(sign ? "sign" : "dest").Append("</styleUrl><Point><coordinates>").Append(proj.ToKml(p.x, p.z))
+                  .Append(Esc($"{m.nodeId} (destination)")).Append("</description><styleUrl>#")
+                  .Append("dest").Append("</styleUrl><Point><coordinates>").Append(proj.ToKml(p.x, p.z))
                   .Append("</coordinates></Point></Placemark>");
             }
             sb.Append("</Folder></Document></kml>");
@@ -166,7 +166,6 @@ namespace CampusNavigation.EditorTools
             "<Style id=\"path\"><LineStyle><color>ff00ff40</color><width>3</width></LineStyle></Style>" +
             "<Style id=\"paved\"><LineStyle><color>ff00ff40</color><width>1</width></LineStyle><PolyStyle><color>5500ff40</color></PolyStyle></Style>" +
             "<Style id=\"blocked\"><LineStyle><color>ffff00ff</color><width>2</width></LineStyle><PolyStyle><color>55ff00ff</color></PolyStyle></Style>" +
-            "<Style id=\"sign\"><IconStyle><Icon><href>http://maps.google.com/mapfiles/kml/paddle/blu-circle.png</href></Icon></IconStyle></Style>" +
             "<Style id=\"dest\"><IconStyle><Icon><href>http://maps.google.com/mapfiles/kml/paddle/grn-circle.png</href></Icon></IconStyle></Style>";
 
         private static void Polygon(StringBuilder sb, Projection proj, string name, string desc, string style, List<Vector2> ring)
@@ -301,10 +300,9 @@ namespace CampusNavigation.EditorTools
                 if (d < SameWithin) continue;
                 CampusModelMarker target = m;
                 Vector3 newLocal = new Vector3(to.x, local.y, to.y);
-                bool sign = m.kind == CampusModelMarker.MarkerKind.QRSign;
                 changes.Add(new Change
                 {
-                    what = $"{(sign ? "QR sign" : "Entrance")}: {label} ({F(d)} m)",
+                    what = $"Entrance: {label} ({F(d)} m)",
                     apply = () => movedMarkers.Add((target, newLocal)),
                 });
             }
@@ -347,7 +345,7 @@ namespace CampusNavigation.EditorTools
                 EditorSceneManager.MarkSceneDirty(movedMarkers[0].marker.gameObject.scene);
             }
             string next = "Applied. Next: Save & Import (model)" + (movedMarkers.Count > 0 ? ", Export Markers, save the scene" : "") +
-                          ", then rebuild the APK. Check moved QR signs on site (X-ray).";
+                          ", then rebuild the APK. Check moved entrances on site (X-ray).";
             Debug.Log("[GoogleEarthKml] " + next);
             EditorUtility.DisplayDialog("Import from Google Earth", next, "OK");
             return true;

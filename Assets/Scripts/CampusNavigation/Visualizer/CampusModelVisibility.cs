@@ -21,6 +21,20 @@ namespace CampusNavigation.Visualizer
         [Tooltip("Keep the model visible in the Editor's Play mode (for testing on the PC). Phone builds always hide it.")]
         [SerializeField] private bool showModelInEditorPlayMode = true;
 
+        private static CampusModelVisibility instance;
+        private readonly System.Collections.Generic.List<Renderer> buildingOccluders = new System.Collections.Generic.List<Renderer>();
+
+        /// <summary>
+        /// Online version: GeoMapAligner turns building occlusion off while the GPS/VPS2 position is not precise,
+        /// so a map that is a few metres off can't hide arrows that are really on the walkway.
+        /// </summary>
+        public static void SetBuildingOcclusion(bool on)
+        {
+            if (instance == null) return;
+            foreach (Renderer r in instance.buildingOccluders)
+                if (r != null) r.enabled = on;
+        }
+
         /// <summary>Set by the importer.</summary>
         public Material OcclusionMaterial
         {
@@ -30,6 +44,7 @@ namespace CampusNavigation.Visualizer
 
         private void Awake()
         {
+            instance = this;
 #if UNITY_EDITOR
             if (showModelInEditorPlayMode) return;
 #endif
@@ -61,6 +76,7 @@ namespace CampusNavigation.Visualizer
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     r.receiveShadows = false;
                     r.enabled = true;
+                    buildingOccluders.Add(r);
                     occluders++;
                 }
                 else

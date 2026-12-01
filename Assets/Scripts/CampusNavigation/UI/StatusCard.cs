@@ -7,7 +7,7 @@ namespace CampusNavigation.UI
 {
     /// <summary>
     /// A light card at the top of the screen (inside the safe area) with an icon, a bold title and a short,
-    /// friendly message. Used for visitor feedback: scan guidance, scan success/failure, navigation warnings.
+    /// friendly message. Used for visitor feedback: finding your position, map aligned, navigation warnings.
     /// One card at a time; each message has a key so a caller only hides its own message.
     /// Built entirely in code (no scene setup); icons are drawn into textures at runtime.
     /// </summary>
@@ -17,7 +17,7 @@ namespace CampusNavigation.UI
 
         // Layout in canvas reference units (1080 x 1920 reference resolution)
         private const float Margin = 32f;
-        // Development builds show the grey "QR" debug button in the top-left corner: sit below it
+        // Development builds: sit a little lower, clear of the top-left debug area
         private const float DevBuildTopOffset = 72f;
         private const float Padding = 28f;
         private const float IconSize = 100f;
@@ -278,17 +278,13 @@ namespace CampusNavigation.UI
                     dots.Add(new Vector2(64, 93));
                     break;
                 case Kind.Progress:
-                    // Scanner frame: four corner brackets
-                    stroke = 5.5f;
-                    float lo = 38f, hi = 90f, len = 16f;
-                    segments.Add((new Vector2(lo, hi), new Vector2(lo + len, hi)));
-                    segments.Add((new Vector2(lo, hi), new Vector2(lo, hi - len)));
-                    segments.Add((new Vector2(hi, hi), new Vector2(hi - len, hi)));
-                    segments.Add((new Vector2(hi, hi), new Vector2(hi, hi - len)));
-                    segments.Add((new Vector2(lo, lo), new Vector2(lo + len, lo)));
-                    segments.Add((new Vector2(lo, lo), new Vector2(lo, lo + len)));
-                    segments.Add((new Vector2(hi, lo), new Vector2(hi - len, lo)));
-                    segments.Add((new Vector2(hi, lo), new Vector2(hi, lo + len)));
+                    // Location crosshair (finding your position): four ticks around a dot
+                    stroke = 6f;
+                    segments.Add((new Vector2(64, 96), new Vector2(64, 80)));
+                    segments.Add((new Vector2(64, 48), new Vector2(64, 32)));
+                    segments.Add((new Vector2(32, 64), new Vector2(48, 64)));
+                    segments.Add((new Vector2(80, 64), new Vector2(96, 64)));
+                    dots.Add(new Vector2(64, 64));
                     break;
             }
 

@@ -1,2 +1,0 @@
-C:\Users\kenha\Campus_AR_Navigation_Online\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\CMakeLists.txt
-C:\Users\kenha\Campus_AR_Navigation_Online\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\GameActivity\CMakeLists.txt

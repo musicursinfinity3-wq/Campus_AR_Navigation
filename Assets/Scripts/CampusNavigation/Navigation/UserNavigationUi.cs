@@ -4,6 +4,7 @@ using CampusNavigation.Data;
 using CampusNavigation.Localization;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 // UnityEngine also defines LocationInfo (GPS); this file means the directory entry.
 using LocationInfo = CampusNavigation.Data.LocationInfo;
@@ -17,7 +18,7 @@ namespace CampusNavigation.Navigation
         private NavigationSessionManager sessionManager;
 
         [SerializeField]
-        private QRAnchorRelocalizer relocalizer;
+        private GeoMapAligner aligner;
 
         [SerializeField]
         private Transform mapRoot;
@@ -27,9 +28,10 @@ namespace CampusNavigation.Navigation
         [SerializeField]
         private GameObject startPanel;
 
-        [Tooltip("The screen instructing user to point camera at the QR sign")]
+        [Tooltip("Shown while the app finds the user's position (GPS + camera, Niantic VPS2)")]
         [SerializeField]
-        private GameObject scanPromptPanel;
+        [FormerlySerializedAs("scanPromptPanel")]
+        private GameObject positioningPanel;
 
         [Tooltip("The destination dropdown + Go button panel")]
         [SerializeField]
@@ -39,9 +41,10 @@ namespace CampusNavigation.Navigation
         [SerializeField]
         private GameObject activeNavPanel;
 
-        [Header("Scan Prompt Controls")]
+        [Header("Positioning Screen Controls")]
         [SerializeField]
-        private Button cancelScanButton;
+        [FormerlySerializedAs("cancelScanButton")]
+        private Button cancelPositioningButton;
 
         [Header("Start Panel Controls")]
         [SerializeField]
@@ -170,15 +173,6 @@ namespace CampusNavigation.Navigation
         private DestinationItem currentItem;
         private readonly HashSet<LocationInfo> warnedUnlinkedEntries = new HashSet<LocationInfo>();
 
-        // Scanner frame colours: white = no sign, orange = sign seen but not readable from here, green = hold still
-        private static readonly Color FrameWarnColor = new Color32(0xFF, 0x9F, 0x0A, 0xFF);
-        private static readonly Color FrameGoodColor = new Color32(0x34, 0xC7, 0x59, 0xFF);
-        private UnityEngine.UI.Image[] scannerFrameCorners;
-        private Color[] scannerFrameBaseColors;
-        private RectTransform scannerFrameRect;
-        private readonly Vector3[] frameWorldCorners = new Vector3[4];
-        private TextMeshProUGUI cachedScanHintText;
-
         // Parts of the restyled navigation banner, found by name under activeNavPanel
         // (created by Tools > Campus Nav > 3. Restyle Visitor Screens). Null on the old banner.
         private GameObject navHoursChip;
@@ -193,14 +187,14 @@ namespace CampusNavigation.Navigation
         private const float NavChipRowHeight = 76f; // chip row + gap; removed when there are no chips
         private readonly Vector3[] navBannerCorners = new Vector3[4];
         private bool HasChipBanner => navHoursChip != null || navPlaceChip != null;
-        private string lastScanHint = "";
+        private TextMeshProUGUI positioningText; // the old text line on the positioning screen (hidden: the status card says it)
 
         // Step 15.1: AR tracking hint while navigating
         private const string TrackingHintMessage = "Move slowly and keep the camera pointed at the path.";
         private const float TrackingHintDelaySeconds = 1f;
         private float trackingProblemSince = -1f;
 
-        // Chest-height reminders: after a QR scan, briefly at navigation start, and while navigating
+        // Chest-height reminders: briefly at navigation start, and while navigating
         // when the phone points at the sky or straight down for a while
         private const string ChestHeightTip = "Keep your phone at chest height, camera facing ahead.";
         private const string PoseHintMessage = "Hold your phone at chest height so the arrows stay in place.";
@@ -215,31 +209,14 @@ namespace CampusNavigation.Navigation
 
         // Status card at the top of the screen: one message at a time, each caller uses its own key
         private CampusNavigation.UI.StatusCard statusCard;
-        private const string CardScan = "scan";       // live guidance on the scan screen
-        private const string CardSelect = "select";   // "Scan successful!" while choosing a destination
+        private const string CardPosition = "position"; // finding-your-position status on the positioning screen
+        private const string CardSelect = "select";   // "Position found!" while choosing a destination
         private const string CardTrack = "track";     // tracking / phone-pose warnings while navigating
         private const string CardInfo = "info";       // short-lived notes (navigation start, battery, arrival)
         private string timedFeedbackMessage;
         private float timedFeedbackExpiresAt = -1f;
 
-        // "Scan the next sign" reminder: AR tracking drifts with distance walked since the last QR scan
-        [Header("Scan reminder")]
-        [Tooltip("After walking this far (m) since the last QR scan while navigating, suggest scanning the next sign.")]
-        [SerializeField]
-        [Min(10f)]
-        private float driftReminderDistance = 70f;
-
-        [Tooltip("If no sign was scanned, remind again after this many more metres.")]
-        [SerializeField]
-        [Min(10f)]
-        private float driftReminderRepeat = 50f;
-
-        private const string CardDrift = "drift";
-        private float nextDriftReminderAt = -1f;
-        private float lastDistanceSinceScan;
-
         private CampusNavigation.UI.NavGuidanceOverlay navGuidance;
-        private CampusNavigation.UI.SignListSheet signListSheet;
 
         // Step 15.2: low-battery warning, once per app run
         private const float LowBatteryLevel = 0.15f;
@@ -248,21 +225,21 @@ namespace CampusNavigation.Navigation
 
         private void Awake()
         {
-            if (scanPromptPanel != null)
+            if (positioningPanel != null)
             {
-                cachedScanHintText = scanPromptPanel.GetComponentInChildren<TextMeshProUGUI>();
+                positioningText = positioningPanel.GetComponentInChildren<TextMeshProUGUI>();
             }
         }
 
         private void Start()
 {
             EnsureStatusCard();
-            HideOldHintPill();
+            HideOldPositioningText();
             FindBannerParts();
             if (sessionManager == null)
                 sessionManager = NavigationSessionManager.Instance;
-            if (relocalizer == null)
-                relocalizer = QRAnchorRelocalizer.Instance;
+            if (aligner == null)
+                aligner = GeoMapAligner.Instance;
 
             // Button listeners
             if (beginButton != null)
@@ -277,22 +254,20 @@ namespace CampusNavigation.Navigation
             if (cancelNavButton != null)
                 cancelNavButton.onClick.AddListener(OnCancelNavClicked);
 
-            if (cancelScanButton != null)
-                cancelScanButton.onClick.AddListener(OnCancelScanClicked);
+            if (cancelPositioningButton != null)
+                cancelPositioningButton.onClick.AddListener(OnCancelPositioningClicked);
 
             if (arrivalCloseButton != null)
                 arrivalCloseButton.onClick.AddListener(HideArrivalCard);
             HideArrivalCard();
 
             SetupDirectorySearch();
-            EnsureSignListSheet();
 
-            // Relocalization listener (when QR code is scanned)
-            if (relocalizer != null)
+            // The map was placed from the phone's position (GPS + camera)
+            if (aligner != null)
             {
-                relocalizer.OnAnchorScanAccepted += OnQRAnchorScanned; // every accepted scan, incl. the same sign again
-                relocalizer.OnSuspiciousRelocalizationDetected += OnSuspiciousRelocalization;
-                relocalizer.OnPendingRelocalizationResolved += OnSuspiciousRelocalizationResolved;
+                aligner.OnAligned += OnMapAligned;
+                aligner.OnSessionReset += HandleSessionReset;
             }
 
             // Navigation events
@@ -302,15 +277,6 @@ namespace CampusNavigation.Navigation
                 sessionManager.OnDestinationReached += OnReachedDestination;
                 sessionManager.OnNavigationEnded += HandleNavigationEnded;
                 sessionManager.OnNavigationInterrupted += HandleNavigationInterrupted;
-            }
-
-            if (relocalizer != null)
-            {
-                relocalizer.OnScanHintChanged += UpdateScanHintUI;
-                relocalizer.OnSessionReset += HandleSessionReset;
-
-                // Sync the scan prompt text once with whatever hint is already active
-                UpdateScanHintUI(relocalizer.ScanHint);
             }
 
             if (MapDataManager.Instance != null)
@@ -329,13 +295,10 @@ namespace CampusNavigation.Navigation
             if (MapDataManager.Instance != null)
                 MapDataManager.Instance.OnMapLoaded -= HandleMapLoaded;
 
-            if (relocalizer != null)
+            if (aligner != null)
             {
-                relocalizer.OnAnchorScanAccepted -= OnQRAnchorScanned;
-                relocalizer.OnSuspiciousRelocalizationDetected -= OnSuspiciousRelocalization;
-                relocalizer.OnPendingRelocalizationResolved -= OnSuspiciousRelocalizationResolved;
-                relocalizer.OnScanHintChanged -= UpdateScanHintUI;
-                relocalizer.OnSessionReset -= HandleSessionReset;
+                aligner.OnAligned -= OnMapAligned;
+                aligner.OnSessionReset -= HandleSessionReset;
             }
 
             if (sessionManager != null)
@@ -362,10 +325,10 @@ namespace CampusNavigation.Navigation
             if (adminController != null && adminController.IsAdminPanelActive)
                 return;
 
-            // Navigation was interrupted by this reset: go straight to the scanner to resume
+            // Navigation was interrupted by this reset: show the positioning screen; it resumes by itself
             if (sessionManager != null && sessionManager.HasInterruptedNavigation)
             {
-                ShowScanPromptPanel();
+                ShowPositioningPanel();
                 return;
             }
 
@@ -373,49 +336,23 @@ namespace CampusNavigation.Navigation
         }
 
         /// <summary>
-        /// Step 15.1: AR tracking was reset mid-route. The arrows are gone; ask for a QR scan and
-        /// resume to the same destination afterwards (see OnQRAnchorScanned).
+        /// Step 15.1: AR tracking was reset mid-route. The arrows are gone; the positioning screen shows while the
+        /// position is found again, then navigation resumes to the same destination (see OnMapAligned).
         /// </summary>
         private void HandleNavigationInterrupted(CampusNode destination)
         {
             HideTrackingHint();
-            UpdateScanHintUI(lastScanHint); // add "AR tracking was lost ... continue to <destination>"
             if (IsAdminOpen())
                 return;
-            ShowScanPromptPanel();
+            ShowPositioningPanel();
         }
 
-        /// <summary>Cancel on the scan screen also forgets a destination waiting to resume.</summary>
-        private void OnCancelScanClicked()
+        /// <summary>Cancel on the positioning screen also forgets a destination waiting to resume.</summary>
+        private void OnCancelPositioningClicked()
         {
             if (sessionManager != null)
                 sessionManager.ClearInterruptedNavigation();
-            UpdateScanHintUI(lastScanHint);
             ShowStartPanel();
-        }
-
-        private const string CardConfirm = "confirm";
-
-        /// <summary>
-        /// A sign passed while navigating doesn't match the current position (more than 10 m or 30 degrees off):
-        /// the map is not moved yet. Keeping the phone on the sign for a second steady reading accepts it.
-        /// </summary>
-        private void OnSuspiciousRelocalization(QRAnchorRelocalizer.PendingRelocalization pending)
-        {
-            Debug.Log($"[UserNavigationUI] Re-scan of '{pending.anchorNode?.label}' doesn't match the current position " +
-                      $"({pending.horizontalDistanceDiscrepancy:F1} m, {pending.yawDiscrepancyDegrees:F1}°): waiting for a second reading.");
-            if (IsAdminOpen())
-                return;
-            string message = "Keep pointing your phone at it for a moment to update your position.";
-            ShowCard(CardConfirm, CampusNavigation.UI.StatusCard.Kind.Warning, "This sign doesn't match your position",
-                message, 0f, message);
-        }
-
-        private void OnSuspiciousRelocalizationResolved()
-        {
-            statusCard?.Hide(CardConfirm);
-            if (statusFeedbackText != null && statusFeedbackText.text.StartsWith("Keep pointing your phone"))
-                statusFeedbackText.text = "";
         }
 
         private void HandleNavigationEnded()
@@ -429,19 +366,19 @@ namespace CampusNavigation.Navigation
 
             HideTrackingHint();
 
-            // Interrupted by an AR tracking reset: HandleNavigationInterrupted opens the scanner
+            // Interrupted by an AR tracking reset: HandleNavigationInterrupted opens the positioning panel
             if (sessionManager != null && sessionManager.HasInterruptedNavigation)
                 return;
 
-            // Arrived: show the arrival over the Start screen; the next trip needs a fresh QR scan
+            // Arrived: show the arrival over the Start screen; the next trip finds the position again
             if (arrived)
             {
-                ShowArrivalAndRequireRescan();
+                ShowArrivalAndRealign();
                 return;
             }
 
             // When navigation is canceled or finished, return to search if aligned, otherwise start
-            if (relocalizer != null && relocalizer.IsRelocalized)
+            if (aligner != null && aligner.IsAligned)
             {
                 // Keep any status message (e.g. "You have arrived") set just before navigation ended
                 ShowSearchPanelInternal(false);
@@ -449,25 +386,6 @@ namespace CampusNavigation.Navigation
             else
             {
                 ShowStartPanel();
-            }
-        }
-
-        private void UpdateScanHintUI(string hint)
-        {
-            lastScanHint = hint ?? "";
-            if (cachedScanHintText == null)
-                return;
-
-            // While a destination is waiting to resume, explain why the scanner is open
-            if (sessionManager != null && sessionManager.HasInterruptedNavigation)
-            {
-                cachedScanHintText.text =
-                    $"AR tracking was lost. Scan a nearby QR code to continue to {ResumeLabel()}."
-                    + (string.IsNullOrEmpty(lastScanHint) ? "" : $"\n<size=85%>{lastScanHint}</size>");
-            }
-            else
-            {
-                cachedScanHintText.text = lastScanHint;
             }
         }
 
@@ -558,125 +476,6 @@ namespace CampusNavigation.Navigation
             ClearShownHint();
         }
 
-        // ---- Angle meter under the scan frame: a dot that slides left/right with how far off straight-on the user is
-        private const float AngleMeterRange = 45f;   // degrees at the ends of the bar
-        private const float AngleMeterWidth = 420f;  // canvas units
-        private RectTransform angleMeter;
-        private RectTransform angleMeterDot;
-        private UnityEngine.UI.Image angleMeterDotImage;
-        private RectTransform angleMeterZone;
-
-        /// <summary>
-        /// Shows how straight the user faces the sign: the dot is centred when straight on, slides to the side the
-        /// user is standing on, and is green inside the allowed zone (orange outside). Hidden when no sign is in view.
-        /// Built in code under the Scanner Frame (no scene setup).
-        /// </summary>
-        private void UpdateAngleMeter()
-        {
-            if (scannerFrameRect == null) return;
-            if (angleMeter == null)
-            {
-                GameObject bar = new GameObject("Angle Meter", typeof(RectTransform), typeof(UnityEngine.UI.Image));
-                bar.transform.SetParent(scannerFrameRect, false);
-                angleMeter = (RectTransform)bar.transform;
-                angleMeter.anchorMin = angleMeter.anchorMax = new Vector2(0.5f, 0f);
-                angleMeter.pivot = new Vector2(0.5f, 1f);
-                angleMeter.anchoredPosition = new Vector2(0f, -36f);
-                angleMeter.sizeDelta = new Vector2(AngleMeterWidth, 10f);
-                var barImg = bar.GetComponent<UnityEngine.UI.Image>();
-                barImg.color = new Color(1f, 1f, 1f, 0.45f);
-                barImg.raycastTarget = false;
-
-                GameObject zone = new GameObject("Straight Zone", typeof(RectTransform), typeof(UnityEngine.UI.Image));
-                zone.transform.SetParent(angleMeter, false);
-                angleMeterZone = (RectTransform)zone.transform;
-                angleMeterZone.anchorMin = angleMeterZone.anchorMax = new Vector2(0.5f, 0.5f);
-                var zoneImg = zone.GetComponent<UnityEngine.UI.Image>();
-                zoneImg.color = new Color(FrameGoodColor.r, FrameGoodColor.g, FrameGoodColor.b, 0.8f);
-                zoneImg.raycastTarget = false;
-
-                GameObject dot = new GameObject("Dot", typeof(RectTransform), typeof(UnityEngine.UI.Image));
-                dot.transform.SetParent(angleMeter, false);
-                angleMeterDot = (RectTransform)dot.transform;
-                angleMeterDot.anchorMin = angleMeterDot.anchorMax = new Vector2(0.5f, 0.5f);
-                angleMeterDot.sizeDelta = new Vector2(34f, 34f);
-                angleMeterDotImage = dot.GetComponent<UnityEngine.UI.Image>();
-                angleMeterDotImage.raycastTarget = false;
-            }
-
-            bool show = relocalizer.IsSignInView;
-            if (angleMeter.gameObject.activeSelf != show) angleMeter.gameObject.SetActive(show);
-            if (!show) return;
-
-            float max = Mathf.Max(1f, relocalizer.ScanMaxAngle);
-            angleMeterZone.sizeDelta = new Vector2(AngleMeterWidth * max / AngleMeterRange, 16f);
-            // The dot sits on the side the user stands on (user to the right of straight-on = dot right)
-            float x = Mathf.Clamp(relocalizer.ScanSideAngle / AngleMeterRange, -1f, 1f) * AngleMeterWidth * 0.5f;
-            angleMeterDot.anchoredPosition = new Vector2(x, 0f);
-            angleMeterDotImage.color = relocalizer.ScanAngle <= max ? FrameGoodColor : FrameWarnColor;
-        }
-
-        /// <summary>
-        /// Colours the corner brackets of the scan screen's "Scanner Frame" by scan quality, so the user can
-        /// see when the sign is framed well: white (no sign), orange (move/face/turn as the hint says),
-        /// green (good: hold still until it snaps).
-        /// </summary>
-        private void UpdateScannerFrame()
-        {
-            if (scanPromptPanel == null || !scanPromptPanel.activeInHierarchy || relocalizer == null)
-                return;
-
-            if (scannerFrameCorners == null)
-            {
-                Transform frame = scanPromptPanel.transform.Find("Scanner Frame");
-                scannerFrameRect = frame as RectTransform;
-                if (frame == null)
-                {
-                    scannerFrameCorners = new UnityEngine.UI.Image[0];
-                    return;
-                }
-                var corners = new List<UnityEngine.UI.Image>();
-                foreach (Transform child in frame)
-                {
-                    if (child.name == "Scanning Line") continue;
-                    var img = child.GetComponent<UnityEngine.UI.Image>();
-                    if (img != null) corners.Add(img);
-                }
-                scannerFrameCorners = corners.ToArray();
-                scannerFrameBaseColors = new Color[scannerFrameCorners.Length];
-                for (int i = 0; i < scannerFrameCorners.Length; i++)
-                    scannerFrameBaseColors[i] = scannerFrameCorners[i].color;
-            }
-
-            // Tell the scanner where the frame is on screen: a sign only counts when it is fully inside
-            if (scannerFrameRect != null)
-            {
-                scannerFrameRect.GetWorldCorners(frameWorldCorners);
-                Canvas canvas = scannerFrameRect.GetComponentInParent<Canvas>();
-                Camera uiCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-                Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
-                Vector2 max = new Vector2(float.MinValue, float.MinValue);
-                foreach (Vector3 wc in frameWorldCorners)
-                {
-                    Vector2 sp = RectTransformUtility.WorldToScreenPoint(uiCamera, wc);
-                    min = Vector2.Min(min, sp);
-                    max = Vector2.Max(max, sp);
-                }
-                relocalizer.SetScanFrameScreenRect(Rect.MinMaxRect(min.x, min.y, max.x, max.y));
-            }
-
-            UpdateAngleMeter();
-
-            for (int i = 0; i < scannerFrameCorners.Length; i++)
-            {
-                Color target = !relocalizer.IsSignInView ? scannerFrameBaseColors[i]
-                    : relocalizer.IsScanQualityOk ? FrameGoodColor
-                    : FrameWarnColor;
-                if (scannerFrameCorners[i].color != target)
-                    scannerFrameCorners[i].color = target;
-            }
-        }
-
         /// <summary>Shows a message in the feedback line and clears it after the given time (if still shown).</summary>
         private void ShowTimedFeedback(string message, float seconds)
         {
@@ -710,18 +509,12 @@ namespace CampusNavigation.Navigation
 
         private void Update()
         {
-            // A scan made on the scan screen is a fresh start (no re-scan discrepancy check)
-            if (relocalizer != null)
-                relocalizer.DeliberateScan = (scanPromptPanel != null && scanPromptPanel.activeInHierarchy)
-                                             || CampusNavigation.Admin.AdminToolsController.AlignScanActive; // Admin "Scan QR to align"
-            UpdateScannerFrame();
-
             if (statusCard != null)
             {
                 if (IsAdminOpen())
                     statusCard.HideAll(); // Admin has its own status box
                 else
-                    UpdateScanCard();
+                    UpdatePositioningCard();
                 statusCard.SetMinTop(NavBannerBottomFromTop());
             }
 
@@ -741,19 +534,12 @@ namespace CampusNavigation.Navigation
                 }
                 UpdateRouteProgress();
                 UpdateTrackingHint();
-                UpdateDriftReminder();
+                UpdateWeakSignalNote();
             }
 
-            // Before a QR scan, tell visitors how to start: navigation on the phone requires a QR sign scan.
-            // (After a scan, OnQRAnchorScanned shows "Location Verified: ...".)
-            if (anchorStatusText != null)
-            {
-                bool isPrecision = relocalizer != null && relocalizer.IsRelocalized;
-                if (!isPrecision)
-                {
-                    anchorStatusText.text = "<color=#7A4700>Scan a QR code first to start navigation</color>";
-                }
-            }
+            // Before the position is found, tell visitors how to help it (after: OnMapAligned shows "Position found")
+            if (anchorStatusText != null && (aligner == null || !aligner.IsAligned))
+                anchorStatusText.text = "<color=#7A4700>Finding your position\u2026 walk a few steps and look around</color>";
 }
 
         /// <summary>
@@ -770,47 +556,36 @@ namespace CampusNavigation.Navigation
 
         // ================= FLOW CONTROLLERS =================
         /// <summary>
-        /// Phase 1: Student taps "Begin" on the welcome screen.
+        /// Phase 1: Student taps "Start" on the welcome screen: the positioning screen opens (it moves on to the
+        /// destination list as soon as the position is found, or right away if it already is).
         /// </summary>
         private void OnBeginClicked()
         {
-            // The button says "Scan QR Code": always open the scanner, even if the map was aligned earlier
-            // (e.g. by a sign seen while recording). A fresh scan also resets any drift.
-            ShowScanPromptPanel();
+            ShowPositioningPanel();
         }
 
         /// <summary>
-        /// Phase 2: Called automatically when the physical QR code is detected by ARCore.
+        /// Phase 2: the map was placed from the phone's position (GPS + camera). Resumes an interrupted navigation,
+        /// or moves the positioning screen on to the destination list.
         /// </summary>
-        private void OnQRAnchorScanned(string anchorNodeId)
+        private void OnMapAligned()
         {
-            CampusNode anchorNode = MapDataManager.Instance?.CurrentMap?.nodes.Find(n => n.id == anchorNodeId);
-            string label = anchorNode != null ? anchorNode.label : "QR Anchor";
-
-            Debug.Log($"[UserNavigationUI] QR Anchor verified: {label}.");
+            Debug.Log("[UserNavigationUI] Position found: map aligned.");
 
 #if UNITY_ANDROID && !UNITY_EDITOR
             Handheld.Vibrate();
 #endif
 
             if (anchorStatusText != null)
-            {
-                // Visitors lower the phone right after a scan to pick a destination: remind them how to hold it
-                anchorStatusText.text = $"✓ Location Verified: {WithoutBsuPrefix(label)}";
-            }
+                anchorStatusText.text = "\u2713 Position found";
 
-            // Recording a QR anchor in Admin also triggers this event: stay in Admin, don't open the search sheet
+            // Admin is open: stay there, don't open the destination list
             if (IsAdminOpen())
                 return;
 
-            // Do not interrupt active navigation with the search panel
+            // Already navigating: nothing to switch
             if (sessionManager != null && sessionManager.IsNavigating)
-            {
-                statusCard?.Hide(CardDrift);
-                ShowCard(CardInfo, CampusNavigation.UI.StatusCard.Kind.Success, "Back on track!",
-                    $"Your position was updated at {label}.", 3f, $"Resynchronized to {label}");
                 return;
-            }
 
             // Step 15.1: navigation was interrupted by an AR tracking reset; resume to the same destination
             if (sessionManager != null && sessionManager.HasInterruptedNavigation)
@@ -827,17 +602,16 @@ namespace CampusNavigation.Navigation
 
                 // Destination no longer in the map, or no route from here: show the destination list
                 sessionManager.ClearInterruptedNavigation();
-                UpdateScanHintUI(lastScanHint);
                 ShowSearchPanelInternal(false);
                 return;
             }
 
-            // Only the scan screen moves on to the destination list (that's where the visitor asked to scan)
-            if (scanPromptPanel != null && scanPromptPanel.activeInHierarchy)
+            // Only the positioning screen moves on to the destination list (that's where the visitor is waiting)
+            if (positioningPanel != null && positioningPanel.activeInHierarchy)
             {
                 ShowSearchPanel();
                 // Stays while the destination list is open (hidden by SetPanelState when it closes)
-                ShowCard(CardSelect, CampusNavigation.UI.StatusCard.Kind.Success, "Scan successful!",
+                ShowCard(CardSelect, CampusNavigation.UI.StatusCard.Kind.Success, "Position found!",
                     "Please keep the device steady while selecting a destination.", 0f, null);
             }
         }
@@ -848,7 +622,7 @@ namespace CampusNavigation.Navigation
             if (adminController == null)
                 adminController = FindFirstObjectByType<AdminUIController>(FindObjectsInactive.Include);
             if (adminController != null && adminController.IsAdminPanelActive) return true;
-            // An Admin tool card (e.g. Fix Marker on Site) may scan a sign to align the map: don't pop visitor screens over it
+            // An Admin tool card (e.g. Fix Marker on Site) is open: don't pop visitor screens over it
             AdminToolsController tools = FindFirstObjectByType<AdminToolsController>();
             return tools != null && tools.ActiveTool != AdminToolsController.Tool.None;
         }
@@ -901,7 +675,6 @@ namespace CampusNavigation.Navigation
             if (success)
             {
                 currentItem = item;
-                UpdateScanHintUI(lastScanHint); // drop the "AR tracking was lost" text
                 ShowActiveNavPanel(item.Name);
                 if (statusCard != null)
                     statusCard.Show(CardInfo, CampusNavigation.UI.StatusCard.Kind.Info, "Let's go!",
@@ -943,13 +716,13 @@ namespace CampusNavigation.Navigation
         /// <summary>
         /// After arriving: people lower the phone and go about their business, so AR tracking is likely to drift or
         /// be lost. The map alignment is dropped and the app returns to the Start screen, so the next trip starts
-        /// with a fresh QR scan. The arrival card and "You've arrived!" are shown over the Start screen.
+        /// by finding the position again. The arrival card and "You've arrived!" are shown over the Start screen.
         /// </summary>
-        private void ShowArrivalAndRequireRescan()
+        private void ShowArrivalAndRealign()
         {
             DestinationItem destination = arrivedDestination;
             arrivedDestination = null;
-            if (relocalizer != null) relocalizer.ResetRelocalization();
+            if (aligner != null) aligner.ResetAlignment();
             ShowStartPanel();
             ShowCard(CardInfo, CampusNavigation.UI.StatusCard.Kind.Success, "You've arrived!",
                 destination != null ? destination.Name : "", 5f, "You have arrived at your destination!");
@@ -1282,7 +1055,7 @@ namespace CampusNavigation.Navigation
                 bool aHere = IsHere(a);
                 bool bHere = IsHere(b);
                 if (aHere != bHere) return aHere ? -1 : 1;
-                // After a scan: nearest first (unless the visitor picked A-Z)
+                // Once the position is known: nearest first (unless the visitor picked A-Z)
                 if (listSort == ListSort.Nearest && TryDistanceTo(a.Node, out float da) && TryDistanceTo(b.Node, out float db)
                     && Mathf.Abs(da - db) > 0.5f)
                     return da.CompareTo(db);
@@ -1389,7 +1162,7 @@ namespace CampusNavigation.Navigation
 
         // ================= DESTINATION LIST: ICONS, DISTANCE, SORT =================
         // Each row gets a category tile on the left (icons from Resources/NavIcons, Lucide, ISC license) and,
-        // after a QR scan, the straight-line distance on the right. "You are here" rows are tinted green.
+        // once the position is known, the straight-line distance on the right. "You are here" rows are tinted green.
 
         private enum RowKind { College, Office, Facility, Building, Here }
         private enum ListSort { Nearest, AZ }
@@ -1525,7 +1298,7 @@ namespace CampusNavigation.Navigation
                 ((RectTransform)letter.transform).sizeDelta = new Vector2(TileSize, TileSize);
             }
 
-            // Distance on the right, in place of the chevron (after a QR scan only)
+            // Distance on the right, in place of the chevron (once the position is known)
             int rightPadding = -1;
             if (!here && font != null && TryDistanceTo(dest, out float meters))
             {
@@ -1561,11 +1334,11 @@ namespace CampusNavigation.Navigation
 
         private Button hereRow; // the "You are here" row of the last list build (the sort pill goes beside it)
 
-        private bool CanSortByDistance() => relocalizer != null && relocalizer.IsRelocalized;
+        private bool CanSortByDistance() => aligner != null && aligner.IsAligned;
 
         /// <summary>
         /// "Nearest ⌄" / "A–Z ⌄" pill: on the right of the "You are here" row, or, with no such row, on a thin strip
-        /// above the list. Tapping it switches the order. Only after a QR scan (nearest needs your position).
+        /// above the list. Tapping it switches the order. Only once the position is known (nearest needs it).
         /// </summary>
         private void AddSortPill()
         {
@@ -1640,7 +1413,7 @@ namespace CampusNavigation.Navigation
         /// <summary>
         /// Design B for the destination sheet (set up once, from code, on the scene's objects under Sheet Content):
         /// "Choose a destination" heading, no status chip, white bordered search box, green/white chips,
-        /// a rounded white list card and a green "Scan another QR code" link above a thin line.
+        /// a rounded white list card and a green "Update my position" link above a thin line.
         /// </summary>
         private void ApplyDestinationListLook()
         {
@@ -1687,7 +1460,7 @@ namespace CampusNavigation.Navigation
             if (rescan != null)
             {
                 TextMeshProUGUI t = rescan.GetComponentInChildren<TextMeshProUGUI>(true);
-                if (t != null) { t.text = "Scan another QR code"; t.fontSize = 42f; SetWeight(t, true); t.color = Green; }
+                if (t != null) { t.text = "Update my position"; t.fontSize = 42f; SetWeight(t, true); t.color = Green; }
                 var line = new GameObject("Top Line", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 line.transform.SetParent(rescan, false);
                 line.GetComponent<LayoutElement>().ignoreLayout = true;
@@ -1766,12 +1539,12 @@ namespace CampusNavigation.Navigation
             return t;
         }
 
-        /// <summary>Straight-line distance (m) from the user to a destination: only once a QR scan has aligned the map.</summary>
+        /// <summary>Straight-line distance (m) from the user to a destination: only once the map is aligned.</summary>
         private bool TryDistanceTo(CampusNode node, out float meters)
         {
             meters = 0f;
             Camera cam = Camera.main;
-            if (node == null || cam == null || relocalizer == null || !relocalizer.IsRelocalized) return false;
+            if (node == null || cam == null || aligner == null || !aligner.IsAligned) return false;
             if (mapRoot == null)
             {
                 GameObject root = GameObject.Find("MapRoot");
@@ -1793,17 +1566,17 @@ namespace CampusNavigation.Navigation
 
 
         /// <summary>
-        /// True when the map is lined up by a QR scan and the user stands within the arrival radius of
+        /// True when the map is aligned and the user stands within the arrival radius of
         /// this landmark. Evaluated when the list is built (panel shown, search text or tab changed).
         /// </summary>
         private bool IsUserAtDestination(CampusNode dest)
         {
-            return relocalizer != null && relocalizer.IsRelocalized
+            return aligner != null && aligner.IsAligned
                 && sessionManager != null && sessionManager.IsUserAt(dest);
         }
 
-        /// <summary>QR signs are on or beside buildings, so after a scan the nearest building within this distance
-        /// (m) is "You are here", even when you're not standing in its doorway.</summary>
+        /// <summary>The nearest building within this distance (m) is "You are here", even when you're not standing
+        /// in its doorway.</summary>
         private const float HereRadius = 30f;
 
         private CampusNode hereNode; // the "You are here" building of the current list (null = none)
@@ -1812,7 +1585,7 @@ namespace CampusNavigation.Navigation
 
         private CampusNode FindHereNode(List<DestinationItem> items)
         {
-            if (relocalizer == null || !relocalizer.IsRelocalized) return null;
+            if (aligner == null || !aligner.IsAligned) return null;
             CampusNode best = null;
             float bestDistance = HereRadius;
             foreach (DestinationItem item in items)
@@ -1910,16 +1683,18 @@ namespace CampusNavigation.Navigation
         public void ShowStartPanel()
         {
             HideArrivalCard();
-            SetPanelState(startPanel: true, scanPrompt: false, search: false, activeNav: false);
+            SetPanelState(startPanel: true, positioning: false, search: false, activeNav: false);
         }
 
-        public void ShowScanPromptPanel()
+        /// <summary>
+        /// "Finding your position" screen (Start button, "Update my position", tracking loss). Moves on to the
+        /// destination list as soon as the map is aligned; if it already is, right away.
+        /// </summary>
+        public void ShowPositioningPanel()
         {
             HideArrivalCard();
-            // A scan made on purpose must never be ignored by the 12 s per-sign cooldown
-            if (relocalizer != null)
-                relocalizer.ClearScanCooldowns();
-            SetPanelState(startPanel: false, scanPrompt: true, search: false, activeNav: false);
+            SetPanelState(startPanel: false, positioning: true, search: false, activeNav: false);
+            if (aligner != null) aligner.AnnounceIfAligned();
         }
 
         // Parameterless overload kept (not a default argument) so it still binds to UnityAction
@@ -1937,7 +1712,7 @@ namespace CampusNavigation.Navigation
 
         private void ShowSearchPanelInternal(bool clearStatus)
         {
-            SetPanelState(startPanel: false, scanPrompt: false, search: true, activeNav: false);
+            SetPanelState(startPanel: false, positioning: false, search: true, activeNav: false);
             if (clearStatus && statusFeedbackText != null)
                 statusFeedbackText.text = "";
             if (MapDataManager.Instance != null && MapDataManager.Instance.CurrentMap != null)
@@ -1949,7 +1724,7 @@ namespace CampusNavigation.Navigation
         public void ShowActiveNavPanel(string destName)
         {
             HideArrivalCard();
-            SetPanelState(startPanel: false, scanPrompt: false, search: false, activeNav: true);
+            SetPanelState(startPanel: false, positioning: false, search: false, activeNav: true);
             EnsureArrowHeightControl();
             EnsureNavGuidance();
             if (destinationNameText != null)
@@ -2091,14 +1866,14 @@ namespace CampusNavigation.Navigation
             return (Screen.height - bottom.y) / scale + 16f;
         }
 
-        private void SetPanelState(bool startPanel, bool scanPrompt, bool search, bool activeNav)
+        private void SetPanelState(bool startPanel, bool positioning, bool search, bool activeNav)
         {
             if (!search)
                 statusCard?.Hide(CardSelect);
             if (this.startPanel != null)
                 this.startPanel.SetActive(startPanel);
-            if (this.scanPromptPanel != null)
-                this.scanPromptPanel.SetActive(scanPrompt);
+            if (this.positioningPanel != null)
+                this.positioningPanel.SetActive(positioning);
             if (this.searchPanel != null)
             {
                 Transform parent = this.searchPanel.transform.parent;
@@ -2180,63 +1955,29 @@ namespace CampusNavigation.Navigation
             navGuidance = CampusNavigation.UI.NavGuidanceOverlay.Create(canvas, activeNavPanel, font);
         }
 
-        /// <summary>"Where are the QR signs?" button on the scan screen (above Cancel) and its list.</summary>
-        private void EnsureSignListSheet()
-        {
-            if (signListSheet != null || cancelScanButton == null)
-                return;
-            Canvas canvas = cancelScanButton.GetComponentInParent<Canvas>(true);
-            TMP_FontAsset font = cachedScanHintText != null ? cachedScanHintText.font
-                : statusFeedbackText != null ? statusFeedbackText.font : null;
-            signListSheet = CampusNavigation.UI.SignListSheet.Create(canvas, cancelScanButton.transform as RectTransform,
-                locationDatabase, font);
-        }
+        private const string CardWeak = "weak";
 
-        /// <summary>
-        /// While navigating: after driftReminderDistance metres without a QR scan, suggest scanning the next sign on
-        /// the route (or the nearest one); again every driftReminderRepeat metres until a sign is scanned.
-        /// </summary>
-        private void UpdateDriftReminder()
+        /// <summary>While navigating: a note when the position signal has been weak for a while (arrows may be less precise).</summary>
+        private void UpdateWeakSignalNote()
         {
-            float walked = sessionManager.DistanceSinceScan;
-            if (nextDriftReminderAt < 0f || walked + 1f < lastDistanceSinceScan)
-                nextDriftReminderAt = driftReminderDistance; // a new scan started the count again
-            lastDistanceSinceScan = walked;
-            if (walked < nextDriftReminderAt || IsAdminOpen())
-                return;
-            nextDriftReminderAt = walked + driftReminderRepeat;
-
-            string message;
-            if (sessionManager.TryGetSignAhead(15f, 3f, out CampusNode ahead, out float along))
-            {
-                message = $"Scan the {SignDisplayName(ahead)} QR sign when you pass it (about {Mathf.RoundToInt(along)} m ahead) " +
-                          "to keep the arrows accurate.";
-            }
+            bool weak = aligner != null && aligner.IsWeakSignal && !IsAdminOpen();
+            if (statusCard == null) return;
+            if (weak)
+                statusCard.Show(CardWeak, CampusNavigation.UI.StatusCard.Kind.Warning, aligner.StatusTitle, aligner.StatusBody, 0f);
             else
-            {
-                CampusNode nearest = sessionManager.NearestSign(out float distance);
-                message = nearest != null
-                    ? $"If the arrows look off, scan the nearest QR sign: {SignDisplayName(nearest)} (about {Mathf.RoundToInt(distance)} m away)."
-                    : "If the arrows look off, scan any campus QR sign.";
-            }
-            ShowCard(CardDrift, CampusNavigation.UI.StatusCard.Kind.Warning, "Arrows may drift", message, 8f, message);
-        }
-
-        private string SignDisplayName(CampusNode sign)
-        {
-            return CampusNavigation.UI.SignListSheet.SignName(sign, locationDatabase != null ? locationDatabase.GetSignInfo(sign) : null);
+                statusCard.Hide(CardWeak);
         }
 
         private void EnsureStatusCard()
         {
             if (statusCard != null)
                 return;
-            Component anchor = scanPromptPanel != null ? (Component)scanPromptPanel.transform
+            Component anchor = positioningPanel != null ? (Component)positioningPanel.transform
                 : statusFeedbackText != null ? statusFeedbackText : null;
             Canvas canvas = anchor != null ? anchor.GetComponentInParent<Canvas>(true) : null;
             if (canvas == null)
                 return;
-            TMP_FontAsset font = cachedScanHintText != null ? cachedScanHintText.font
+            TMP_FontAsset font = positioningText != null ? positioningText.font
                 : statusFeedbackText != null ? statusFeedbackText.font : null;
             statusCard = CampusNavigation.UI.StatusCard.Create(canvas, font);
         }
@@ -2252,80 +1993,44 @@ namespace CampusNavigation.Navigation
         }
 
         /// <summary>
-        /// While the scan screen is open, turns the scanner's live hint into a friendly status card:
-        /// orange "Almost there!" (closer / step back / fit in frame / turn slowly), green "Scanning… %",
-        /// red "Scan unsuccessful :(" (bad angle, unknown or outdated QR code), or the lost-place note
-        /// when navigation is waiting to resume.
+        /// While the positioning screen is open, shows the position status from GeoMapAligner ("Finding your
+        /// position…", accuracy, "Almost ready…"), or the lost-place note when navigation is waiting to resume.
         /// </summary>
-        private void UpdateScanCard()
+        private void UpdatePositioningCard()
         {
-            bool scanning = scanPromptPanel != null && scanPromptPanel.activeInHierarchy && relocalizer != null;
-            // The QR sign list covers the scan screen: its top would sit under the card
-            if (!scanning || (signListSheet != null && signListSheet.IsOpen))
+            bool open = positioningPanel != null && positioningPanel.activeInHierarchy && aligner != null;
+            if (!open)
             {
-                statusCard.Hide(CardScan);
+                statusCard.Hide(CardPosition);
                 return;
             }
 
-            var warn = CampusNavigation.UI.StatusCard.Kind.Warning;
-            var fail = CampusNavigation.UI.StatusCard.Kind.Error;
-            string hint = relocalizer.ScanHint ?? "";
-
-            if (hint == QRAnchorRelocalizer.HINT_MOVE_CLOSER)
-                statusCard.Show(CardScan, warn, "Almost there!", "Please move a little closer to the QR code.");
-            else if (hint == QRAnchorRelocalizer.HINT_STEP_BACK)
-                statusCard.Show(CardScan, warn, "Almost there!", "Please step back a little from the QR code.");
-            else if (hint == QRAnchorRelocalizer.HINT_INTO_FRAME || hint == QRAnchorRelocalizer.HINT_CENTER_SIGN)
-                statusCard.Show(CardScan, warn, "Almost there!", "Please fit the whole QR code inside the frame.");
-            else if (hint == QRAnchorRelocalizer.HINT_TURN_SLOWLY)
-                statusCard.Show(CardScan, warn, "Almost there!", "Please turn your phone slowly and hold it steady.");
-            else if (hint == QRAnchorRelocalizer.HINT_STEP_LEFT)
-                statusCard.Show(CardScan, warn, "Step a little to your left",
-                    "Face the QR code straight on: move until the dot below the frame turns green.");
-            else if (hint == QRAnchorRelocalizer.HINT_STEP_RIGHT)
-                statusCard.Show(CardScan, warn, "Step a little to your right",
-                    "Face the QR code straight on: move until the dot below the frame turns green.");
-            else if (hint == QRAnchorRelocalizer.HINT_LEVEL || hint == QRAnchorRelocalizer.HINT_FACE_STRAIGHT)
-                statusCard.Show(CardScan, warn, "Face the QR code straight on",
-                    "Hold your phone level with the QR code, at a 90\u00B0 angle to the wall.");
-            else if (hint == QRAnchorRelocalizer.HINT_UNKNOWN_CODE)
-                statusCard.Show(CardScan, fail, "Scan unsuccessful :(", "This QR code isn't part of the campus map yet.");
-            else if (hint == QRAnchorRelocalizer.HINT_RERECORD)
-                statusCard.Show(CardScan, fail, "Scan unsuccessful :(",
-                    "This QR code needs to be set up again. Please try another one.");
-            else if (hint.StartsWith("Hold still"))
-            {
-                int percent = Mathf.FloorToInt(relocalizer.ScanProgress * 10f) * 10;
-                statusCard.Show(CardScan, CampusNavigation.UI.StatusCard.Kind.Progress,
-                    $"Scanning\u2026 {percent}%", "Please keep the device steady.");
-            }
-            else if (sessionManager != null && sessionManager.HasInterruptedNavigation)
-                statusCard.Show(CardScan, fail, "Oops, we lost your place :(",
-                    $"Please scan any campus QR code to continue to {ResumeLabel()}.");
-            else
-                statusCard.Show(CardScan, CampusNavigation.UI.StatusCard.Kind.Info, "Scan a QR code",
-                    "Hold your phone about an arm's length away and fit the QR code inside the frame.");
+            bool resuming = sessionManager != null && sessionManager.HasInterruptedNavigation;
+            statusCard.Show(CardPosition,
+                resuming ? CampusNavigation.UI.StatusCard.Kind.Error : CampusNavigation.UI.StatusCard.Kind.Info,
+                resuming ? "Oops, we lost your place :(" : aligner.StatusTitle,
+                resuming ? $"{aligner.StatusBody} Navigation to {ResumeLabel()} continues automatically." : aligner.StatusBody);
         }
 
         /// <summary>
-        /// The status card now carries every scan message, so the old white hint pill on the scan screen
-        /// is hidden (it sat under the card). The pill stays in the scene and is still used if there is no card.
+        /// The status card carries every positioning message, so the old text line on the positioning screen is
+        /// hidden (it sat under the card). It stays in the scene and is still used if there is no card.
         /// </summary>
-        private void HideOldHintPill()
+        private void HideOldPositioningText()
         {
-            if (statusCard == null || cachedScanHintText == null || scanPromptPanel == null)
+            if (statusCard == null || positioningText == null || positioningPanel == null)
                 return;
-            Transform pill = cachedScanHintText.transform.parent;
-            if (pill != null && pill != scanPromptPanel.transform)
+            Transform pill = positioningText.transform.parent;
+            if (pill != null && pill != positioningPanel.transform)
                 pill.gameObject.SetActive(false);
             else
-                cachedScanHintText.gameObject.SetActive(false);
+                positioningText.gameObject.SetActive(false);
         }
 
         private void ShowFeedbackMessage(string message)
         {
-            // The "Scan a QR code first" reminder is already showing above the list: don't repeat it below.
-            if (message == NavigationSessionManager.NOT_SCANNED_ERROR
+            // The "Finding your position" reminder is already showing above the list: don't repeat it below.
+            if (message == NavigationSessionManager.NOT_ALIGNED_ERROR
                 && anchorStatusText != null && anchorStatusText.gameObject.activeInHierarchy)
             {
                 if (statusFeedbackText != null) statusFeedbackText.text = "";

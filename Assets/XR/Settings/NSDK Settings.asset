@@ -21,16 +21,16 @@ MonoBehaviour:
   _useNsdkDeviceMapping: 1
   _locationAndCompassDataSource: 0
   _spoofLocationInfo:
-    _latitude: 37.795322
-    _longitude: -122.39243
+    _latitude: 16.4586
+    _longitude: 120.58981
     _timestamp: 123456
     _altitude: 16
-    _horizontalAccuracy: 10
+    _horizontalAccuracy: 3
     _verticalAccuracy: 10
   _spoofCompassInfo:
     _magneticHeading: 90
     _trueHeading: 1.43
-    _headingAccuracy: 1
+    _headingAccuracy: 5
     _rawVector: {x: 0.1, y: 0.2, z: 0.3}
     _timestamp: 123456
   _unityLogLevel: 3

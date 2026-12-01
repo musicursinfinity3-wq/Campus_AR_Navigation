@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 using TMPro;
 using CampusNavigation.Data;
@@ -12,7 +13,7 @@ namespace CampusNavigation.Admin
     /// Admin panel (opened by holding the BSU logo and entering the PIN; see AdminAccessController).
     /// The old on-site recording (NodeRecorder / NodeEditor) is gone: the campus map now comes from the 3D model
     /// and the markers exported in the Editor. The panel lists the on-site tools (AdminToolsController):
-    /// QR Sign Check, X-ray View, Walk Test Log, Fix Marker on Site and Arrow Height. Their buttons are made at
+    /// Share Map Edits, X-ray View, Walk Test Log and Fix Marker on Site (GPS). Their buttons are made at
     /// runtime from a button already in the panel, and the old recording controls are hidden, so no scene
     /// changes are needed. Also: Bypass Destination (testing), Undo Phone Fixes, Lock and the Done button.
     /// </summary>
@@ -31,7 +32,8 @@ namespace CampusNavigation.Admin
 
         [Header("Managed UI Panels")]
         [SerializeField] private GameObject startPanel;
-        [SerializeField] private GameObject scanPromptPanel;
+        [FormerlySerializedAs("scanPromptPanel")]
+        [SerializeField] private GameObject positioningPanel;
         [SerializeField] private GameObject userNavPanel;
         [SerializeField] private UserNavigationUI userNavigationUI;
 
@@ -53,9 +55,7 @@ namespace CampusNavigation.Admin
 
         private static readonly (string label, AdminToolsController.Tool tool)[] ToolButtons =
         {
-            ("Scan QR to Align", AdminToolsController.Tool.Align),
             ("Share Map Edits", AdminToolsController.Tool.Share),
-            ("QR Sign Check", AdminToolsController.Tool.SignCheck),
             ("X-ray View", AdminToolsController.Tool.XRay),
             ("Walk Test Log", AdminToolsController.Tool.WalkLog),
             ("Fix Marker on Site", AdminToolsController.Tool.FixMarker),
@@ -194,10 +194,10 @@ namespace CampusNavigation.Admin
                 var t = root.Find("StartPanel");
                 if (t != null) startPanel = t.gameObject;
             }
-            if (scanPromptPanel == null)
+            if (positioningPanel == null)
             {
-                var t = root.Find("Scan Prompt Panel");
-                if (t != null) scanPromptPanel = t.gameObject;
+                var t = root.Find("Positioning Panel") ?? root.Find("Scan Prompt Panel"); // new name, or the old one
+                if (t != null) positioningPanel = t.gameObject;
             }
             if (userNavPanel == null)
             {
@@ -268,7 +268,7 @@ namespace CampusNavigation.Admin
         }
 
         /// <summary>
-        /// Opens a tool card. Only the Admin panel closes: the app's own screens (Start, Scan, Navigation) stay hidden
+        /// Opens a tool card. Only the Admin panel closes: the app's own screens (Start, Positioning, Navigation) stay hidden
         /// so the camera view is clear for the tool. Close on the card brings the previous screen back
         /// (ShowUserPanelAgain); the card's Admin button reopens this panel.
         /// </summary>
@@ -314,17 +314,16 @@ namespace CampusNavigation.Admin
         {
             if (statsText == null || statusMessageTimer > 0f) return;
             CampusMapData map = MapDataManager.Instance != null ? MapDataManager.Instance.CurrentMap : null;
-            int entrances = 0, signs = 0;
+            int entrances = 0;
             if (map?.nodes != null)
                 foreach (CampusNode n in map.nodes)
-                {
                     if (n.nodeType == NodeType.Destination) entrances++;
-                    else if (n.nodeType == NodeType.QRAnchor) signs++;
-                }
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            string aligned = scanner != null && scanner.IsRelocalized ? "<color=#34C759>Map aligned</color>" : "<color=#FF9F0A>Map not aligned: scan a sign</color>";
+            GeoMapAligner geo = GeoMapAligner.Instance;
+            string aligned = geo != null && geo.IsAligned
+                ? $"<color=#34C759>Map aligned</color> (±{geo.HorizontalAccuracy:0.0} m)"
+                : "<color=#FF9F0A>Finding position (GPS/VPS)</color>";
             bool walkLog = AdminToolsController.Instance != null && AdminToolsController.Instance.IsWalkLogRecording;
-            statsText.text = $"{entrances} entrances · {signs} QR signs · {aligned}" + (walkLog ? "\n<color=#FF453A>●</color> Walk log recording" : "");
+            statsText.text = $"{entrances} entrances · {aligned}" + (walkLog ? "\n<color=#FF453A>●</color> Walk log recording" : "");
         }
 
         private void Update()
@@ -650,12 +649,12 @@ namespace CampusNavigation.Admin
             {
                 // Remember which panel was open before opening admin
                 if (startPanel != null && startPanel.activeSelf) previousActivePanel = startPanel;
-                else if (scanPromptPanel != null && scanPromptPanel.activeSelf) previousActivePanel = scanPromptPanel;
+                else if (positioningPanel != null && positioningPanel.activeSelf) previousActivePanel = positioningPanel;
                 else if (userNavPanel != null && userNavPanel.activeSelf) previousActivePanel = userNavPanel;
 
                 // Hide ALL other panels so ONLY Admin Panel is visible
                 if (startPanel != null) startPanel.SetActive(false);
-                if (scanPromptPanel != null) scanPromptPanel.SetActive(false);
+                if (positioningPanel != null) positioningPanel.SetActive(false);
                 if (userNavPanel != null) userNavPanel.SetActive(false);
 
                 // Show only Admin Panel on top
@@ -692,7 +691,7 @@ namespace CampusNavigation.Admin
 
             // Hide other panels
             if (startPanel != null) startPanel.SetActive(false);
-            if (scanPromptPanel != null) scanPromptPanel.SetActive(false);
+            if (positioningPanel != null) positioningPanel.SetActive(false);
 
             // Activate Destination (Search) Panel
             if (userNavigationUI != null)
@@ -708,9 +707,6 @@ namespace CampusNavigation.Admin
                 if (activeNav != null) activeNav.gameObject.SetActive(false);
             }
         }
-
-        /// <summary>Old "Record QR Anchor" button target (still linked in the scene). Recording is gone: does nothing.</summary>
-        public void RecordQRAnchorForCurrentSession() { }
 
         private void OnClearMapClicked()
         {
@@ -731,7 +727,7 @@ namespace CampusNavigation.Admin
                 string path = System.IO.Path.Combine(Application.persistentDataPath, MapDataManager.MAP_FILE_NAME);
                 if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
                 MapDataManager.Instance.LoadMap();
-                ShowTimedStatusMessage("Phone fixes undone. Built-in map reloaded. Scan a sign again.", 4.0f);
+                ShowTimedStatusMessage("Phone fixes undone. Built-in map reloaded.", 4.0f);
             }
             catch (Exception ex)
             {

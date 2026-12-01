@@ -1,78 +1,58 @@
-# Campus AR Navigation — Project Progress & Status
+# Campus AR Navigation — Online version: Progress & Status
 
-**Last Updated:** 2026-11-27  
-**Project:** Campus AR Navigation (Benguet State University)  
-**Target Platform:** Android (Unity 6 / URP / AR Foundation 6.5 + ARCore)
+**Last Updated:** 2026-12-02  
+**Project:** Campus AR Navigation (Benguet State University), online version (folder `Campus_AR_Navigation_Online`, branch `online-wps`)  
+**Target Platform:** Android (Unity 6 / URP / AR Foundation 6.5 + ARCore / Niantic Spatial SDK 4.x VPS2)
 
 > "In code" means the feature exists in the scripts. It does not mean it has passed an on-campus field test. Field results go in section 4 once recorded.
 >
-> **2026-11-26: the app switched from walked, recorded paths (node graph + A*) to a 3D campus model + NavMesh** (see DECISIONS.md). The old approach is backed up in `Backups/Campus_AR_Navigation_backup_2026-11-26_before-NavMesh.zip` and the git branch `backup/2026-11-26-before-navmesh`.
+> **2026-12-02: this folder is GPS/VPS only. The QR system was removed** (see DECISIONS.md). The offline QR version is unchanged in `C:\Users\kenha\Campus_AR_Navigation` (branch `main`, GitHub main `56097a5`), with the earlier backups (branch `backup/2026-11-26-before-navmesh` and the zip).
 
 ---
 
 ## 1. What's in the Code
 
-- **Core AR & Positioning**
-  - AR Foundation + ARCore tracking (`SampleScene.unity`).
-  - Positioning is QR signs + AR tracking only (GPS and compass removed 2026-11-10). QR signs are image markers (matched, not decoded), 20 cm wide in `CampusImageLibrary` (Specify Size on).
-  - **Scan gates:** 0.3–1.0 m from the sign, at most 15° from straight on, whole sign inside the scan frame, phone turning slowly; the scan card says what to fix (closer, step back, step left/right, level, face straight, turn slowly).
-  - **Faster scan (2026-11-27):** rolling 0.8 s window (at least 10 readings, within 4 cm and 5°); a bad frame pauses the scan instead of restarting it.
+- **Positioning (`GeoMapAligner`, NSDK `ARVps2Manager`)**
+  - MapRoot placed from the phone's latitude/longitude and heading (GPS + compass + AR tracking, plus cloud universal localization). Lat/lon ↔ MapRoot metres with the origin in `campus_map.json`.
+  - First alignment: accuracy ≤ 5 m and heading ≤ 10° held for 3 s (relaxed to 8 m / 20° after 45 s).
+  - Self-correction every 1 s: capped at 0.5 m/s and 2°/s, ignores < 0.3 m / 1°, frozen while accuracy is worse than 8 m / 20°; weak-signal note after 30 s.
+  - Building occlusion only while accuracy ≤ 2 m. Requests the location permission.
+  - AR session reset or app resume: alignment cleared, navigation interrupted and resumed after the next alignment. Arrival also clears the alignment (it re-aligns by itself).
+  - Positioning panel ("Finding your position…") replaces the scan screen; "Update my position" replaces "Scan another QR code".
 
-- **3D Campus Model (Editor, Tools > Campus Nav)**
-  - `OsmCampusImporter` builds MapRoot/CampusModel from `Assets/Data/MapSource/BSU_map.osm` and `bsu_campus_selection.json`: buildings as blocks (official BSU names with short forms), flat paths and paved areas, one ground. Only academic buildings and offices are destinations (no labs). Not usable in Play mode.
-  - Removed from the model: Halsema Highway (trunk) and the footbridge, Dangwa Gym, land west of the roadside catwalk, and two buildings deleted by the user.
-  - Added by hand: the inner covered catwalk, the paved walkway to the Library, the paved parking in front of CIS.
-  - **Campus Map Editor** (was Path Editor, renamed 2026-11-27): draw and edit walkways, paved areas, blocked areas and the ground outline (drag, add and remove points; move whole shapes with Step buttons); edit OSM paths; edit buildings (rename, height, delete, draw new, edit shape, reset to OSM); Save & Import. **Markers section** with the marker tools (the separate Markers menu is gone).
-  - **Ground outline** (42 points): anything completely outside it is left out; items touching it are trimmed.
-  - **Blocked areas** (e.g. flower beds): Not Walkable, 0.5 m invisible block plus a flat red mark, so arrows behind them stay visible.
-  - NavMesh: baked automatically after import. All areas cost 1 (pure shortest). Grass/Path area split and centre lanes are off by default (they made routes bend).
-  - **Test area** at the user's location: building "test", test sign `BSU_QR` and a test entrance (remove before the final build).
+- **3D Campus Model (Editor, Tools > Campus Nav)** — unchanged from the offline version
+  - `OsmCampusImporter` + Campus Map Editor (walkways, paved/blocked areas, ground outline, buildings, Save & Import, NavMesh bake).
+  - **Test area** (building "test" and its entrance) still in the model: remove before the final build.
 
 - **Markers and Map Data**
-  - `CampusModelMarker` (Entrance / QR Sign) placed in the model; QR image picker in the marker's Inspector. Campus Map Editor > Markers: Add Entrance, Add QR Sign, Snap QR Sign to Nearest Wall, Assign QR Images, **Import Marker Fixes from Phone** (entrances and QR signs), **Export Markers to Campus Map** (validates, backs up, writes `StreamingAssets/campus_map.json`, map version 3.0.0).
-  - **Several entrances per building:** entrance markers with the same label are one destination; the app routes to the closest door and switches doors only when another is clearly shorter (1 m).
-  - The newer of the phone's saved map and the bundled map is used (`savedTimestamp`).
+  - `CampusModelMarker`: entrances only. Campus Map Editor > Markers: Add Entrance Marker, Import Marker Fixes from Phone (entrances; shows GPS accuracy), Export Markers to Campus Map (entrances + latitude/longitude + GPS origin; warns if the origin is missing; skips old QR sign markers with a warning).
+  - `campus_map.json`: 27 entrances, origin 16.4519961, 120.590634. QR fields and nodes removed; older map files still load (leftover QR nodes are ignored).
+  - Google Earth export/import: entrances only.
 
-- **Routing and Navigation (`NavMeshRoutePlanner`, `NavigationSessionManager`, `UserNavigationUi`, `ARRouteVisualizer`)**
-  - Route = NavMesh path from the camera to the entrance, straightened with line-of-sight checks; re-planned every frame with hysteresis (keeps the current route unless off it by 3 m, a new one is 1 m shorter, or the next corner can't be seen).
-  - Navigation requires a QR scan (phone and Editor; use the Debug Menu's Simulate Scan in the Editor).
-  - **Arrows:** smaller and evenly spaced (`arrowScale` 0.6, 3 chevrons per arrow, 0.25 gap), moving forward, shown up to 15 m ahead. Destination pin at the entrance.
-  - **Arrow height (2026-11-27):** camera height minus Phone Hold Height (**1.85 m**, set on the Arrow Height Provider object in the scene); the lowest AR plane within 0.4 m of that is used when seen; plus the user offset (−50 to +50 cm, saved on the phone). The model's ground is not used.
-  - **Arrow height slider** on the right edge while navigating (with Reset); same value as Admin > Arrow Height.
-  - **Model hidden in the build** (`CampusModelVisibility`): buildings hide the arrows behind them (depth-only occlusion); ground and paths are not drawn. Visible in Editor Play mode.
-  - **Arrival** within 1.5 m of an entrance: arrival card over the Start screen; the next trip needs a new QR scan. Floor and room shown as text; no indoor routing.
-  - Destination directory (`CampusLocationDatabase`): offices route to their building's entrance; search + category tabs.
-  - **Tracking loss:** an AR session reset interrupts navigation ("Oops, we lost your place"); the destination is kept and navigation resumes after a QR scan. Weak tracking for over 1 s shows "Move slowly and keep the camera pointed at the path." Screen stays on while navigating.
+- **Routing and Navigation** — same as the offline version (NavMesh, live re-planning with hysteresis, several doors per building, arrows, arrow-height slider, arrival card, floor/room text). Starting navigation needs `GeoMapAligner.IsAligned`.
 
-- **Admin (logo hold 3 s + PIN; `AdminAccessController`, `AdminUIController`, `AdminToolsController`)**
-  - Tool buttons replace the old recording buttons; a tool's card is no longer covered by the Start panel, and Close returns to the previous screen.
-  - **QR Sign Check:** after aligning with one sign, point at another to see how far off the map is; Realign; Save to log. Scan frame and angle meter shown.
-  - **X-ray View:** the 3D buildings see-through over the camera, with entrance (green) and sign (blue) dots.
-  - **Walk Test Log:** CSV every second plus quick notes, works in normal builds (`persistentDataPath/walktests/`).
-  - **Fix Marker on Site:** set an entrance where you stand, or save a sign's measured position; scan frame, X-ray toggle and opacity; **Adjust sign** (turn 1°/5°, shift 5/20 cm left/right/away/closer/up/down, Cancel, Save). Saved on the phone and in `marker_fixes.json`.
-  - **Arrow Height:** readout of the floor source and the offset; −5 cm / Reset / +5 cm.
-  - **Undo Phone Fixes** (was Clear Map): deletes only the phone's saved map. Bypass Destination for testing. Lock.
+- **Admin (logo hold + PIN)**
+  - Share Map Edits, X-ray View (entrance dots only, alignment/accuracy line), Walk Test Log (columns `aligned`, `gps_accuracy_m`; "Map aligned (GPS/VPS ±x m)" events; summary counts alignments), Fix Marker on Site (GPS), Map Editor (entrances only; no Scan QR), Arrow Height (hidden from the list), mini map ("Finding your position…" until aligned), Undo Phone Fixes, Lock.
+  - **Fix Marker on Site (GPS):** pick an entrance, stand at the door, Set here → MapRoot position from GPS/VPS, lat/lon and accuracy saved; Set here allowed at ±8 m or better (green at ±3 m).
+  - Removed: QR Sign Check, Scan QR to Align, scan frame, sign Adjust/Turn.
 
-- **Diagnostics (Editor / Development builds only)**
-  - `NavTelemetryLogger`, `DebugOverlay`, `QRDebugMenu` (Simulate Scan; entrance scans are raised to eye height).
+- **Diagnostics:** `NavTelemetryLogger` (logs `aligned`, `geo_accuracy_m`, ALIGNED events). `GeoTest` scene + `GeoTestController` (VPS2 state, accuracy, entrance poles, settle timers, CSV).
 
-- **Removed 2026-11-27:** `NodeRecorder`, `NodeEditor`, `CampusUIStyler` (old UI builder), `UnusedAssetCleanup` (one-time tool, already run), `DevelopmentOnly`.
+- **Removed 2026-12-02:** `QRAnchorRelocalizer`, `QRDebugMenu`, `DebugOverlay`, `ScanningLineAnimation`, `SignListSheet`, `SignInfoDrawer`, `CampusModelMarkerEditor`; QR node type and fields; QR images and `CampusImageLibrary`; packages `com.unity.ai.inference`, `com.unity.multiplayer.center`, `com.unity.learn.iet-framework`. Kept on purpose: glTFast (arrow models are .gltf), XR Interaction Toolkit (the scene's XR Origin (AR Rig) prefab comes from its samples).
 
 ---
 
 ## 2. What's in Progress
-- Device test of everything above (scan speed and gates, alignment, arrows, arrow height at 1.85 m with the slider at 0, occlusion, arrival rescan, tracking loss, Admin tools).
-- Printing and posting the QR signs (20 cm wide); measuring their real mounting heights.
+- Scene wiring for the online app (user): AR Vps2 Manager, Geo Map Aligner, UserNavigationUI `aligner`, Rescan Button → ShowPositioningPanel, remove QR objects and ARTrackedImageManager.
+- Daylight field test CE → CIS with the GeoTest scene and the real app (Walk Test Log on).
 
 ---
 
 ## 3. What's Next
-1. Phone test on campus with the Walk Test Log on (PLAN Phase 4 verification list and Step 23.5).
-2. Decide QR sign spacing from the drift seen between signs.
-3. Later (user): Location Database entries; release build checks (Development Build off, Sprites/Default in Always Included Shaders, Admin PIN, app name and icon); remove the test area.
-4. Manuscript update (separate chat, only when the user says so).
-
-Dropped by the user (2026-11-27): in-app OpenStreetMap credit, 2D map fallback, re-tracing the Google-imagery walkways (see DECISIONS.md).
+1. Field test; confirm the pass criteria (PLAN Phase 5).
+2. Option A routing: routes follow the drawn walkways (PLAN Phase 5, Step 25).
+3. Later: walk-track overlay in the Campus Map Editor (Admin walk logs only); online office data + admin page; GeoJSON export; replace the XRI-based XR Origin so XRI can be removed.
+4. Manuscript update (separate chat, only when the user says so): the manuscript still describes offline QR positioning.
 
 ---
 
@@ -82,14 +62,10 @@ Dropped by the user (2026-11-27): in-app OpenStreetMap credit, 2D map fallback, 
 ---
 
 ## 5. Known Bugs & Caveats
-- **Nothing in section 1 since 2026-11-26 has been device-tested.**
-- **Short tracking glitches** may stop navigation and ask for a rescan (AR Foundation may report brief limited tracking as a session restart). Check on the device; add a grace period if it happens.
-- **AR drift between QR scans:** nothing corrects drift until the next scan. Place signs at main junctions and along long walkways.
-- **Shorter scan window (0.8 s):** slightly fewer readings per scan; if far routes drift, raise Scan Window Seconds to 1.0.
-- **Model accuracy:** OSM outlines can be 1–5 m off; some walkways were traced by hand from Google Maps imagery (terms-of-use concern, see DECISIONS.md).
-- **No OpenStreetMap credit in the app** (user's decision); ODbL asks for one if the app is shared.
-- **NavMesh routes** are close to shortest but not perfect; a rare bend may remain.
-- **X-ray** uses the Sprites/Default shader; it must be in the build (Always Included Shaders) or X-ray says so.
-- **Arrow height** needs AR Plane Manager on (Detection Mode Horizontal, Plane Prefab None). People who hold the phone much higher or lower need the slider.
-- **Phone fixes** are overridden by a newer APK's map unless imported in the Editor and exported again.
-- **Admin PIN:** stored in the scene/build. It keeps casual users out, not someone who decompiles the APK.
+- **Nothing online has been device-tested.** All of section 1's positioning is untested on campus.
+- **Needs internet** while navigating; no signal = no universal localization (GPS-only, coarser).
+- **GPS/VPS error:** expected a few metres; NAvSU's author reported 3–8 m (sometimes 15–20 m) first-trip offsets with the older WPS. The arrows may sit off the walkway until the position improves.
+- **Credits:** free Scaniverse plan, 20,000 credits/month (a VPS query costs 12); use stops when they run out.
+- **XR Interaction Toolkit** is still in the project only because of the XR Origin (AR Rig) prefab.
+- **Model accuracy:** OSM outlines can be 1–5 m off; some walkways traced from Google Maps imagery (see DECISIONS.md). No OpenStreetMap credit in the app (user's decision).
+- **Admin PIN** is stored in the build.

@@ -304,3 +304,22 @@ This file logs key architectural decisions, rationale ("Why"), and constraints. 
 - **Pass criteria (to confirm with the user):** poles settle near the real entrances within an acceptable distance and time in daylight on CE → CIS; credit use stays within the free plan.
 - **If it fails:** test Google ARCore Geospatial API (GPS + Street View VPS, works with AR Foundation 6) on the same walk.
 - **Not done yet:** QR scripts (`QRAnchorRelocalizer` and the 10 scripts that use it, `QRDebugMenu`, `ScanningLineAnimation`, `SignListSheet`, `SignInfoDrawer`) are kept until VPS2 is wired into the real app; then they are removed and the removals reported.
+
+---
+
+### 2026-12-01: Routing Option A Chosen for the Online Version (not built yet)
+- **Decision:** Routes will follow the walkways drawn in the Campus Map Editor (A* on a walkway graph) instead of the pure-shortest NavMesh path: snap the user onto the walkway within the GPS error; a short NavMesh connector when off it; "Head to the nearest walkway" beyond about 25 m; a bigger agent radius.
+- **Why:** The pure-shortest NavMesh path hugs building corners and cuts across open ground; the user wants people kept on walkways such as the covered catwalk, and a walkway route tolerates a few metres of GPS error better.
+- **Status:** Planned (PLAN Phase 5, Step 25). Until it is built, routing is unchanged (NavMesh).
+
+---
+
+### 2026-12-02: QR System Removed from the Online Version
+- **Decision:** In `Campus_AR_Navigation_Online` (branch `online-wps`) positioning is GPS/VPS only (`GeoMapAligner` + NSDK VPS2). Everything QR was removed, at the user's request, before the first field test.
+- **Removed:** scripts `QRAnchorRelocalizer`, `QRDebugMenu`, `DebugOverlay`, `ScanningLineAnimation`, `SignListSheet`, `SignInfoDrawer`, `CampusModelMarkerEditor`; Admin QR Sign Check, Scan QR to Align, scan frame and sign Adjust; Map Editor Scan QR and sign turning; Editor Add QR Sign, Snap to Wall, Assign QR Images; `NodeType.QRAnchor` and the `qrPayload` / `qrFacingEuler` / `anchorVersion` fields; `CampusLocationDatabase` sign list; the 7 QR nodes in `campus_map.json`; QR images and `CampusImageLibrary`; packages `com.unity.ai.inference`, `com.unity.multiplayer.center`, `com.unity.learn.iet-framework`.
+- **Changed:** Fix Marker on Site sets an entrance from GPS/VPS (lat/lon and accuracy saved; allowed at ±8 m or better). Walk logs and the telemetry log record alignment and GPS accuracy. Export Markers writes entrances with lat/lon and the GPS origin. `CampusMapData` lat/lon and origin are now used (no longer "legacy").
+- **Kept:** glTFast (arrow models are .gltf); XR Interaction Toolkit (the scene's XR Origin (AR Rig) prefab comes from its samples; remove later with a new rig). Old map files with QR nodes still load; those nodes are ignored. `CampusModelMarker` keeps a one-value `MarkerKind` so old QR sign markers in a scene are skipped with a warning instead of exported as entrances.
+- **Why:** The user wants the online approach to be the only one in this project, without leftover code or libraries; the QR version is backed up (folder `Campus_AR_Navigation`, GitHub main `56097a5`, backup branch and zip).
+- **Supersedes:** in this folder only, the 2026-12-01 trial note "QR scripts are kept until VPS2 is wired in", and the CLAUDE.md rule "No online services or cloud APIs" (now: NSDK VPS2 only). The offline QR version's decisions are unchanged.
+- **Device test:** none yet. Pass criteria proposed in PLAN Phase 5, still to be confirmed by the user.
+

@@ -8,7 +8,7 @@ namespace CampusNavigation.EditorTools
 {
     /// <summary>
     /// Tools > Campus Nav > Campus Map Editor: fix the walkable map without hand-editing JSON, and place and export
-    /// the entrance and QR sign markers (Markers section, see CampusModelMarkerTools).
+    /// the entrance markers (Markers section, see CampusModelMarkerTools).
     /// - Draw a new walkway, paved area or blocked area by clicking on the ground in the Scene view.
     /// - Select an imported path (or its centre lane) to change its width or type, hide it, or delete it.
     /// - Select a hand-drawn walkway / area to drag its points, or delete it.
@@ -187,10 +187,10 @@ namespace CampusNavigation.EditorTools
             EditorGUILayout.EndScrollView();
         }
 
-        /// <summary>Entrance and QR sign markers (was the Tools > Campus Nav > Markers menu).</summary>
+        /// <summary>Entrance markers (was the Tools > Campus Nav > Markers menu).</summary>
         private static void MarkersSection()
         {
-            EditorGUILayout.LabelField("Markers (entrances and QR signs)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Markers (entrances)", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "After adding or moving markers: save the scene, then Export Markers to Campus Map so the next APK has them.",
                 MessageType.None);
@@ -199,14 +199,6 @@ namespace CampusNavigation.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Add Entrance Marker")) Run(CampusModelMarkerTools.AddEntrance);
-                if (GUILayout.Button("Add QR Sign Marker")) Run(CampusModelMarkerTools.AddQRSign);
-            }
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (GUILayout.Button(new GUIContent("Snap QR Sign to Nearest Wall", "Moves the selected QR sign markers onto the nearest building wall of the model, facing out.")))
-                    Run(CampusModelMarkerTools.SnapToWall);
-                if (GUILayout.Button(new GUIContent("Assign QR Images", "Gives every QR sign without a QR image the next unused BSU_QR image.")))
-                    Run(CampusModelMarkerTools.AssignQRImages);
             }
             using (new EditorGUILayout.HorizontalScope())
             {

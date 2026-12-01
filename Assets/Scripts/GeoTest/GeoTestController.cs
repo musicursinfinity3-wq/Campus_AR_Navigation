@@ -18,7 +18,7 @@ namespace CampusNavigation.GeoTest
 {
     /// <summary>
     /// Field test for NSDK 4.x VPS2 geopositioning (no QR, no scanned site).
-    /// Shows the phone's geolocation, places a pole at every entrance and sign in campus_map.json
+    /// Shows the phone's geolocation, places a pole at every entrance in campus_map.json
     /// using its latitude/longitude, and logs a CSV so drift and settling time can be compared
     /// with universal (camera/cloud) localization on and off.
     /// Self-contained: uses OnGUI, so the scene needs no Canvas.
@@ -101,7 +101,7 @@ namespace CampusNavigation.GeoTest
 
             foreach (var n in map.nodes)
             {
-                bool wanted = n.nodeType == NodeType.Destination || n.nodeType == NodeType.QRAnchor;
+                bool wanted = n.nodeType == NodeType.Destination;
                 if (wanted && (n.latitude != 0 || n.longitude != 0)) nodes.Add(n);
             }
             mapStatus = $"{nodes.Count} markers loaded";
@@ -181,7 +181,7 @@ namespace CampusNavigation.GeoTest
             cyl.transform.localScale = new Vector3(0.2f, poleHeight * 0.5f, 0.2f);
             // Tint the primitive's own (URP Lit) material so no extra shader has to be included in the build.
             var mat = cyl.GetComponent<Renderer>().material;
-            Color c = n.nodeType == NodeType.QRAnchor ? new Color(0.2f, 0.5f, 1f) : new Color(0.1f, 0.85f, 0.3f);
+            Color c = new Color(0.1f, 0.85f, 0.3f);
             mat.color = c;
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
 

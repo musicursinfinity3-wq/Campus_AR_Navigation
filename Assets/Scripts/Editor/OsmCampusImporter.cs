@@ -448,7 +448,7 @@ namespace CampusNavigation.EditorTools
                 if (blockedRoot != null) AddAreaModifier(blockedRoot.gameObject, "Not Walkable", problems);
             }
 
-            // Entrances and QR signs must stay on the ground, or routes can't reach them
+            // Entrances must stay on the ground, or routes can't reach them
             if (useOutline)
             {
                 foreach (CampusModelMarker mk in parent.GetComponentsInChildren<CampusModelMarker>(true))

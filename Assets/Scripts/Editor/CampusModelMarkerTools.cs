@@ -6,16 +6,14 @@ using System.Text.RegularExpressions;
 using CampusNavigation.Data;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.XR.ARSubsystems;
 using LocationInfo = CampusNavigation.Data.LocationInfo; // not UnityEngine.LocationInfo (GPS)
 
 namespace CampusNavigation.EditorTools
 {
     /// <summary>
-    /// Markers section of Tools > Campus Nav > Campus Map Editor: place building entrances and wall-mounted QR signs in the 3D campus
-    /// model, then export them to StreamingAssets/campus_map.json as Destination and QRAnchor nodes
-    /// (MapRoot-local metres, QR heading = wall normal, anchorVersion 2). The QR scan code and the
-    /// destination list read these nodes unchanged.
+    /// Markers section of Tools > Campus Nav > Campus Map Editor: place building entrances in the 3D campus model,
+    /// then export them to StreamingAssets/campus_map.json as Destination nodes (MapRoot-local metres plus their
+    /// latitude/longitude, and the map's GPS origin, which GeoMapAligner uses to place the map on the phone).
     /// </summary>
     public static class CampusModelMarkerTools
     {
@@ -23,20 +21,13 @@ namespace CampusNavigation.EditorTools
         private const string ModelName = "CampusModel";
         private const string MarkersName = "Markers";
         private const string SelectionFile = "Assets/Data/MapSource/bsu_campus_selection.json"; // origin for latitude/longitude
-        private const string ImageLibraryPath = "Assets/Settings/CampusImageLibrary.asset";
-        private const string ModelMapVersion = "3.0.0"; // 3.x = destinations and QR signs placed in the 3D campus model
-        private const float DefaultSignHeight = 1.5f;
-        private const float WallGap = 0.02f;
+        private const string ModelMapVersion = "3.0.0"; // 3.x = destinations placed in the 3D campus model
         private const float EntranceMinWallDistance = 0.5f;
         private const float SameDoorDistance = 3f; // same-label entrances closer than this get a duplicate warning
 
         // ------------------------------------------------------------------ add markers
 
-        internal static void AddEntrance() { AddMarker(CampusModelMarker.MarkerKind.Entrance); }
-
-        internal static void AddQRSign() { AddMarker(CampusModelMarker.MarkerKind.QRSign); }
-
-        private static void AddMarker(CampusModelMarker.MarkerKind kind)
+        internal static void AddEntrance()
         {
             Transform mapRoot = FindMapRoot();
             if (mapRoot == null) return;
@@ -50,107 +41,19 @@ namespace CampusNavigation.EditorTools
             Vector3 local = Vector3.zero;
             SceneView view = SceneView.lastActiveSceneView;
             if (view != null) local = mapRoot.InverseTransformPoint(view.pivot);
-            local.y = kind == CampusModelMarker.MarkerKind.Entrance ? 0f : DefaultSignHeight;
+            local.y = 0f;
 
-            string baseName = kind == CampusModelMarker.MarkerKind.Entrance ? "Entrance" : "QR Sign";
+            const string baseName = "Entrance";
             GameObject go = new GameObject(building != null ? $"{baseName} - {building.displayName}" : baseName);
             Undo.RegisterCreatedObjectUndo(go, "Add " + baseName);
             go.transform.SetParent(markers, false);
             go.transform.localPosition = markers.InverseTransformPoint(mapRoot.TransformPoint(local));
             CampusModelMarker m = go.AddComponent<CampusModelMarker>();
-            m.kind = kind;
+            m.kind = CampusModelMarker.MarkerKind.Entrance;
             if (building != null) m.label = building.displayName;
             Selection.activeGameObject = go;
             EditorGUIUtility.PingObject(go);
-            Debug.Log($"[CampusModelMarkerTools] Added {baseName} at the Scene view centre. Move it into place" +
-                      (kind == CampusModelMarker.MarkerKind.QRSign ? ", then use Snap QR Sign to Nearest Wall." : " (outside the door, on the ground)."));
-        }
-
-        // ------------------------------------------------------------------ snap to wall
-
-        internal static void SnapToWall()
-        {
-            Transform mapRoot = FindMapRoot();
-            if (mapRoot == null) return;
-            List<List<Vector2>> rings = GetBuildingRings(mapRoot, out _);
-            if (rings.Count == 0)
-            {
-                EditorUtility.DisplayDialog("Snap QR Sign", "No building blocks found under MapRoot/CampusModel. Import the campus model first.", "OK");
-                return;
-            }
-
-            int snapped = 0;
-            foreach (GameObject go in Selection.gameObjects)
-            {
-                CampusModelMarker m = go.GetComponent<CampusModelMarker>();
-                if (m == null || m.kind != CampusModelMarker.MarkerKind.QRSign) continue;
-
-                Vector3 local = mapRoot.InverseTransformPoint(m.transform.position);
-                Vector2 p = new Vector2(local.x, local.z);
-                if (!NearestWall(rings, p, out Vector2 onWall, out Vector2 outward)) continue;
-
-                Vector2 placed = onWall + outward * WallGap;
-                Undo.RecordObject(m.transform, "Snap QR Sign to Wall");
-                m.transform.position = mapRoot.TransformPoint(new Vector3(placed.x, local.y, placed.y));
-                m.transform.rotation = mapRoot.rotation * Quaternion.LookRotation(new Vector3(outward.x, 0f, outward.y), Vector3.up);
-                snapped++;
-            }
-            if (snapped == 0)
-                EditorUtility.DisplayDialog("Snap QR Sign", "Select one or more QR Sign markers first.", "OK");
-            else
-                Debug.Log($"[CampusModelMarkerTools] Snapped {snapped} QR sign(s) to the nearest wall, facing out. Height kept.");
-        }
-
-        // ------------------------------------------------------------------ QR image names
-
-        /// <summary>
-        /// Gives every QR sign marker that has no QR image name the next unused "BSU_QR_xx" image from
-        /// CampusImageLibrary (in number order; signs taken in label order). Signs that already have one keep it.
-        /// </summary>
-        internal static void AssignQRImages()
-        {
-            Transform mapRoot = FindMapRoot();
-            if (mapRoot == null) return;
-            HashSet<string> library = LoadLibraryNames(out bool found);
-            if (!found) { EditorUtility.DisplayDialog("Assign QR Images", "Could not load " + ImageLibraryPath + ".", "OK"); return; }
-
-            List<CampusModelMarker> signs = new List<CampusModelMarker>();
-            HashSet<string> used = new HashSet<string>();
-            foreach (CampusModelMarker m in mapRoot.GetComponentsInChildren<CampusModelMarker>(true))
-            {
-                if (m.kind != CampusModelMarker.MarkerKind.QRSign) continue;
-                string img = (m.qrImageName ?? "").Trim();
-                if (img.Length > 0) used.Add(img);
-                else signs.Add(m);
-            }
-            if (signs.Count == 0) { EditorUtility.DisplayDialog("Assign QR Images", "Every QR sign already has a QR image.", "OK"); return; }
-            signs.Sort((a, b) => string.Compare((a.label ?? a.name).Trim(), (b.label ?? b.name).Trim(), StringComparison.OrdinalIgnoreCase));
-
-            List<string> free = new List<string>();
-            foreach (string n in library)
-                if (n.StartsWith("BSU_QR_", StringComparison.OrdinalIgnoreCase) && !used.Contains(n)) free.Add(n);
-            free.Sort(StringComparer.OrdinalIgnoreCase);
-
-            StringBuilder report = new StringBuilder();
-            int assigned = 0;
-            foreach (CampusModelMarker m in signs)
-            {
-                if (assigned >= free.Count) break;
-                Undo.RecordObject(m, "Assign QR Images");
-                m.qrImageName = free[assigned];
-                EditorUtility.SetDirty(m);
-                report.AppendLine($"{free[assigned]}  ->  {(string.IsNullOrWhiteSpace(m.label) ? m.name : m.label.Trim())}");
-                assigned++;
-            }
-            if (assigned > 0)
-                UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(mapRoot.gameObject.scene);
-
-            string msg = assigned > 0 ? "Assigned:\n\n" + report : "Nothing assigned.";
-            if (assigned < signs.Count)
-                msg += $"\n\n{signs.Count - assigned} sign(s) still have no image: the library has no more free BSU_QR_ images. Add images to CampusImageLibrary.";
-            msg += "\n\nPrint each image and post it at its sign. Then save the scene and run Export Markers to Campus Map.";
-            Debug.Log("[CampusModelMarkerTools] " + msg.Replace("\n", " "));
-            EditorUtility.DisplayDialog("Assign QR Images", msg, "OK");
+            Debug.Log($"[CampusModelMarkerTools] Added {baseName} at the Scene view centre. Move it into place (outside the door, on the ground).");
         }
 
         // ------------------------------------------------------------------ marker fixes from the phone
@@ -162,7 +65,9 @@ namespace CampusNavigation.EditorTools
             public string label;
             public string kind;
             public Vector3 localPosition;
-            public float heading;
+            public double latitude;              // 0 = not set (fix files from before 2026-12-02)
+            public double longitude;
+            public float horizontalAccuracy = -1f;
             public string time;
         }
 
@@ -175,8 +80,8 @@ namespace CampusNavigation.EditorTools
 
         /// <summary>
         /// Reads marker_fixes.json written on the phone by Admin > Fix Marker on Site and moves the matching
-        /// markers (by node ID) in the open scene: entrances to the new spot (height kept), QR signs to the
-        /// measured position and facing. Run Export Markers to Campus Map afterwards so the next APK has them.
+        /// entrance markers (by node ID) in the open scene to the new spot (height kept). Run Export Markers to Campus
+        /// Map afterwards so the next APK has them. Old QR sign fixes in the file are skipped.
         /// Copy the file from the phone (Android/data/[package]/files/marker_fixes.json) first.
         /// </summary>
         internal static void ImportMarkerFixes()
@@ -207,6 +112,7 @@ namespace CampusNavigation.EditorTools
 
             List<string> done = new List<string>();
             List<string> missing = new List<string>();
+            int skipped = 0;
             foreach (MarkerFix fix in file.fixes)
             {
                 if (fix == null || string.IsNullOrEmpty(fix.nodeId)) continue;
@@ -215,25 +121,20 @@ namespace CampusNavigation.EditorTools
                     missing.Add($"{fix.label} ({fix.nodeId})");
                     continue;
                 }
+                if (!m.IsEntrance || (!string.IsNullOrEmpty(fix.kind) && fix.kind != "Entrance")) { skipped++; continue; }
                 Undo.RecordObject(m.transform, "Import Marker Fixes");
                 Vector3 oldPos = m.transform.position;
-                if (m.kind == CampusModelMarker.MarkerKind.Entrance)
-                {
-                    // Entrances are exported at ground level: keep the marker's own height
-                    Vector3 local = mapRoot.InverseTransformPoint(m.transform.position);
-                    m.transform.position = mapRoot.TransformPoint(new Vector3(fix.localPosition.x, local.y, fix.localPosition.z));
-                }
-                else
-                {
-                    m.transform.position = mapRoot.TransformPoint(fix.localPosition);
-                    m.transform.rotation = mapRoot.rotation * Quaternion.Euler(0f, fix.heading, 0f); // forward = outward
-                }
-                done.Add($"{m.label} moved {Vector3.Distance(oldPos, m.transform.position):F2} m");
+                // Entrances are exported at ground level: keep the marker's own height
+                Vector3 local = mapRoot.InverseTransformPoint(m.transform.position);
+                m.transform.position = mapRoot.TransformPoint(new Vector3(fix.localPosition.x, local.y, fix.localPosition.z));
+                string acc = fix.horizontalAccuracy > 0f ? $" (GPS ±{fix.horizontalAccuracy:F1} m)" : "";
+                done.Add($"{m.label} moved {Vector3.Distance(oldPos, m.transform.position):F2} m{acc}");
             }
             if (done.Count > 0) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(mapRoot.gameObject.scene);
 
             string msg = (done.Count > 0 ? $"Moved {done.Count} marker(s):\n" + Join(done, 15) : "No markers moved.")
                          + (missing.Count > 0 ? $"\n\nNot found in the scene (node ID changed or marker deleted):\n" + Join(missing, 10) : "")
+                         + (skipped > 0 ? $"\n\n{skipped} old QR sign fix(es) skipped." : "")
                          + "\n\nSave the scene, then run Export Markers to Campus Map.";
             Debug.Log("[CampusModelMarkerTools] Import Marker Fixes: " + msg.Replace("\n", " "));
             EditorUtility.DisplayDialog("Import Marker Fixes", msg, "OK");
@@ -254,16 +155,18 @@ namespace CampusNavigation.EditorTools
             foreach (CampusModelMarker m in all)
             {
                 if (!m.transform.IsChildOf(mapRoot)) { errors.Add($"'{m.name}' is not under {MapRootName}."); continue; }
+                if (!m.IsEntrance)
+                {
+                    warnings.Add($"'{m.name}' is an old QR sign marker: skipped. Delete it from the scene.");
+                    continue;
+                }
                 markers.Add(m);
             }
             markers.Sort((a, b) => string.CompareOrdinal(GetPath(a.transform), GetPath(b.transform)));
 
-            int entrances = 0, signs = 0;
+            int entrances = 0;
             // Entrances sharing a label are one building with several doors (navigation picks the closest)
             Dictionary<string, List<Vector2>> doorsByLabel = new Dictionary<string, List<Vector2>>(StringComparer.OrdinalIgnoreCase);
-            HashSet<string> images = new HashSet<string>();
-            HashSet<string> libraryNames = LoadLibraryNames(out bool libraryFound);
-            if (!libraryFound) warnings.Add($"Could not load {ImageLibraryPath}; QR image names were not checked.");
             List<List<Vector2>> rings = GetBuildingRings(mapRoot, out _);
 
             foreach (CampusModelMarker m in markers)
@@ -273,7 +176,6 @@ namespace CampusNavigation.EditorTools
                 string who = $"'{m.name}'";
                 if (string.IsNullOrWhiteSpace(m.label)) errors.Add($"{who} has no label.");
 
-                if (m.kind == CampusModelMarker.MarkerKind.Entrance)
                 {
                     entrances++;
                     if (!string.IsNullOrWhiteSpace(m.label))
@@ -291,30 +193,13 @@ namespace CampusNavigation.EditorTools
                         warnings.Add($"{who} is {Vector2.Distance(w, p):F2} m from a wall; keep entrances at least {EntranceMinWallDistance} m out so the route can reach them.");
                     if (Mathf.Abs(local.y) > 0.3f) warnings.Add($"{who} is {local.y:F2} m above the ground; it will be exported at ground level.");
                 }
-                else
-                {
-                    signs++;
-                    string img = (m.qrImageName ?? "").Trim();
-                    if (img.Length == 0) errors.Add($"{who} has no QR image name.");
-                    else
-                    {
-                        if (!images.Add(img)) errors.Add($"QR image '{img}' is used by more than one sign.");
-                        if (libraryFound && !libraryNames.Contains(img)) errors.Add($"QR image '{img}' ({who}) is not in CampusImageLibrary.");
-                    }
-                    Vector3 fwd = mapRoot.InverseTransformDirection(m.transform.forward);
-                    Vector2 f = new Vector2(fwd.x, fwd.z);
-                    if (f.sqrMagnitude < 0.01f) errors.Add($"{who} faces straight up or down; its blue arrow must point out of the wall.");
-                    else if (InsideAny(rings, p + f.normalized * 0.3f)) errors.Add($"{who} faces into a building. Use Snap QR Sign to Nearest Wall.");
-                    if (local.y < 0.5f || local.y > 3f) warnings.Add($"{who} is {local.y:F2} m high. Set it to the real centre height of the mounted sign.");
-                }
             }
 
             foreach (KeyValuePair<string, List<Vector2>> kv in doorsByLabel)
                 if (kv.Value.Count > 1)
                     Debug.Log($"[CampusModelMarkerTools] '{kv.Key}' has {kv.Value.Count} entrances; the app routes to the closest one.");
 
-            if (markers.Count == 0) errors.Add("No markers found. Add entrances and QR signs first (Campus Map Editor > Markers).");
-            if (signs == 0 && markers.Count > 0) warnings.Add("No QR signs: the model cannot be aligned on the phone without at least one.");
+            if (markers.Count == 0) errors.Add("No entrance markers found. Add entrances first (Campus Map Editor > Markers).");
 
             if (errors.Count > 0)
             {
@@ -324,7 +209,7 @@ namespace CampusNavigation.EditorTools
             }
 
             string streamingPath = Path.Combine(Application.streamingAssetsPath, MapDataManager.MAP_FILE_NAME);
-            string summary = $"Write {entrances} entrance(s) and {signs} QR sign(s) to StreamingAssets/{MapDataManager.MAP_FILE_NAME}?\n\n" +
+            string summary = $"Write {entrances} entrance(s) to StreamingAssets/{MapDataManager.MAP_FILE_NAME}?\n\n" +
                              "This replaces the whole map (the old recorded walkways and anchors are dropped). " +
                              "The current file is backed up to MapBackups/ first.";
             if (warnings.Count > 0) summary += $"\n\n{warnings.Count} warning(s):\n" + Join(warnings, 6);
@@ -346,13 +231,15 @@ namespace CampusNavigation.EditorTools
                 campusName = "Benguet State University",
                 savedTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
-            // Real-world coordinates of each marker, for people (manuscript tables, Google Earth, GPS checks):
-            // the model's grid in latitude/longitude, from the selection file's origin and the OSM importer's
-            // projection. The app itself still places everything in metres (localPosition).
+            // Real-world coordinates: the map's GPS origin (GeoMapAligner places MapRoot on the phone with it) and each
+            // entrance's latitude/longitude, from the selection file's origin and the OSM importer's projection.
+            // Routing and the arrows still use metres (localPosition).
             CampusSelection selection = CampusSelection.Load(SelectionFile, out _);
             bool hasOrigin = selection?.origin != null && (selection.origin.lat != 0 || selection.origin.lon != 0);
             double lat0 = hasOrigin ? selection.origin.lat : 0, lon0 = hasOrigin ? selection.origin.lon : 0;
             double metresPerDegreeLon = Math.Cos(lat0 * Math.PI / 180.0) * 111320.0;
+            if (!hasOrigin)
+                warnings.Add("No origin in the selection file: the phone cannot place the map with GPS.");
             if (hasOrigin)
             {
                 map.originLatitude = lat0;
@@ -362,33 +249,23 @@ namespace CampusNavigation.EditorTools
             foreach (CampusModelMarker m in markers)
             {
                 Vector3 local = mapRoot.InverseTransformPoint(m.transform.position);
-                bool isEntrance = m.kind == CampusModelMarker.MarkerKind.Entrance;
                 string id = (m.nodeId ?? "").Trim();
                 if (id.Length == 0 || ids.Contains(id))
                 {
-                    id = UniqueId(isEntrance ? "entrance_" + Slug(m.label) : "qr_" + Slug(m.qrImageName), ids);
+                    id = UniqueId("entrance_" + Slug(m.label), ids);
                     Undo.RecordObject(m, "Export Markers");
                     m.nodeId = id;
                     EditorUtility.SetDirty(m);
                 }
                 ids.Add(id);
 
-                CampusNode node = new CampusNode { id = id, label = m.label.Trim() };
-                if (isEntrance)
+                CampusNode node = new CampusNode
                 {
-                    node.nodeType = NodeType.Destination;
-                    node.localPosition = new Vector3(local.x, 0f, local.z);
-                }
-                else
-                {
-                    Vector3 fwd = mapRoot.InverseTransformDirection(m.transform.forward);
-                    Vector3 flat = new Vector3(fwd.x, 0f, fwd.z).normalized;
-                    node.nodeType = NodeType.QRAnchor;
-                    node.localPosition = local;
-                    node.qrPayload = m.qrImageName.Trim();
-                    node.qrFacingEuler = new Vector3(0f, Vector3.SignedAngle(Vector3.forward, flat, Vector3.up), 0f);
-                    node.anchorVersion = CampusMapData.CURRENT_ANCHOR_VERSION;
-                }
+                    id = id,
+                    label = m.label.Trim(),
+                    nodeType = NodeType.Destination,
+                    localPosition = new Vector3(local.x, 0f, local.z),
+                };
                 if (hasOrigin)
                 {
                     node.latitude = Math.Round(lat0 + local.z / 110540.0, 8);           // same constants as OsmCampusImporter
@@ -402,9 +279,9 @@ namespace CampusNavigation.EditorTools
             AssetDatabase.Refresh();
             UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(mapRoot.gameObject.scene);
 
-            string done = $"Exported {entrances} entrance(s) and {signs} QR sign(s) to {streamingPath} (map version {ModelMapVersion})." +
+            string done = $"Exported {entrances} entrance(s) to {streamingPath} (map version {ModelMapVersion})." +
                           (backupPath != null ? $"\nOld map backed up to {backupPath}." : "") +
-                          (hasOrigin ? "\nLatitude/longitude filled in for every marker." : "\nNo origin in the selection file: latitude/longitude left at 0.") +
+                          (hasOrigin ? "\nGPS origin and latitude/longitude filled in." : "\nNo origin in the selection file: GPS placement will NOT work on the phone.") +
                           "\nSave the scene so the marker IDs are kept.";
             Debug.Log("[CampusModelMarkerTools] " + done.Replace("\n", " "));
             EditorUtility.DisplayDialog("Export Markers", done, "OK");
@@ -412,10 +289,10 @@ namespace CampusNavigation.EditorTools
 
         // ------------------------------------------------------------------ remove "BSU" from names
 
-        private static readonly Regex BsuPrefix = new Regex(@"^(\s*(?:QR Sign\s*-\s*)?)(?:BSU|Benguet State University)[\s\-:]+(?=\S)",
+        private static readonly Regex BsuPrefix = new Regex(@"^(\s*)(?:BSU|Benguet State University)[\s\-:]+(?=\S)",
             RegexOptions.IgnoreCase);
 
-        /// <summary>"BSU Open Gym" -> "Open Gym", "QR Sign - BSU Library" -> "QR Sign - Library",
+        /// <summary>"BSU Open Gym" -> "Open Gym",
         /// "Benguet State University Administration Office" -> "Administration Office". Other names unchanged.</summary>
         internal static string WithoutBsu(string name)
         {
@@ -846,15 +723,6 @@ namespace CampusNavigation.EditorTools
                     inside = !inside;
             }
             return inside;
-        }
-
-        private static HashSet<string> LoadLibraryNames(out bool found)
-        {
-            HashSet<string> names = new HashSet<string>();
-            XRReferenceImageLibrary lib = AssetDatabase.LoadAssetAtPath<XRReferenceImageLibrary>(ImageLibraryPath);
-            found = lib != null;
-            if (lib != null) for (int i = 0; i < lib.count; i++) names.Add(lib[i].name);
-            return names;
         }
 
         private static string Slug(string s)

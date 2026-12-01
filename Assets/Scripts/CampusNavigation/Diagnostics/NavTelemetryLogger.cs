@@ -15,7 +15,7 @@ namespace CampusNavigation.Diagnostics
     /// Writes one CSV file per app launch to persistentDataPath/telemetry/ with a SAMPLE row every
     /// sampleIntervalSeconds and an EVENT row whenever a localization or navigation event fires.
     /// Active only in the Editor and Development Builds; in release builds this component does nothing.
-    /// Read-only: it never changes MapRoot, navigation or relocalization state.
+    /// Read-only: it never changes MapRoot, navigation or alignment state.
     /// </summary>
     public class NavTelemetryLogger : MonoBehaviour
     {
@@ -51,7 +51,7 @@ namespace CampusNavigation.Diagnostics
             "maproot_x,maproot_y,maproot_z,maproot_yaw," +
             "ar_map_x,ar_map_z," +
             "ar_session_state,not_tracking_reason," +
-            "qr_relocalized,active_anchor," +
+            "aligned,geo_accuracy_m," +
             "navigating,dest_id,dest_label,segment_index,dist_to_route_m,remaining_m";
 
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -62,7 +62,7 @@ namespace CampusNavigation.Diagnostics
         private float flushTimer;
 
         // Instances we are subscribed to (so we unsubscribe from exactly these)
-        private QRAnchorRelocalizer subscribedQr;
+        private GeoMapAligner subscribedGeo;
         private NavigationSessionManager subscribedNav;
         private MapDataManager subscribedMap;
 
@@ -195,12 +195,11 @@ namespace CampusNavigation.Diagnostics
 
         private void TrySubscribe()
         {
-            if (subscribedQr == null && QRAnchorRelocalizer.Instance != null)
+            if (subscribedGeo == null && GeoMapAligner.Instance != null)
             {
-                subscribedQr = QRAnchorRelocalizer.Instance;
-                subscribedQr.OnRelocalizedToAnchor += HandleQrSnap;
-                subscribedQr.OnSuspiciousRelocalizationDetected += HandleQrSuspicious;
-                subscribedQr.OnSessionReset += HandleSessionReset;
+                subscribedGeo = GeoMapAligner.Instance;
+                subscribedGeo.OnAligned += HandleAligned;
+                subscribedGeo.OnSessionReset += HandleSessionReset;
             }
 
             if (subscribedNav == null && NavigationSessionManager.Instance != null)
@@ -221,12 +220,11 @@ namespace CampusNavigation.Diagnostics
 
         private void Unsubscribe()
         {
-            if (subscribedQr != null)
+            if (subscribedGeo != null)
             {
-                subscribedQr.OnRelocalizedToAnchor -= HandleQrSnap;
-                subscribedQr.OnSuspiciousRelocalizationDetected -= HandleQrSuspicious;
-                subscribedQr.OnSessionReset -= HandleSessionReset;
-                subscribedQr = null;
+                subscribedGeo.OnAligned -= HandleAligned;
+                subscribedGeo.OnSessionReset -= HandleSessionReset;
+                subscribedGeo = null;
             }
 
             if (subscribedNav != null)
@@ -245,13 +243,10 @@ namespace CampusNavigation.Diagnostics
             }
         }
 
-        private void HandleQrSnap(string anchorId) => WriteRow("EVENT", "QR_SNAP", anchorId);
-
-        private void HandleQrSuspicious(QRAnchorRelocalizer.PendingRelocalization pending)
+        private void HandleAligned()
         {
-            string anchorId = pending.anchorNode != null ? pending.anchorNode.id : "";
-            WriteRow("EVENT", "QR_SUSPICIOUS",
-                $"anchor={anchorId} dist={pending.horizontalDistanceDiscrepancy.ToString("F2", Inv)}m yaw={pending.yawDiscrepancyDegrees.ToString("F1", Inv)}");
+            GeoMapAligner geo = GeoMapAligner.Instance;
+            WriteRow("EVENT", "ALIGNED", geo != null ? $"accuracy={geo.HorizontalAccuracy.ToString("F1", Inv)}m heading={geo.HeadingAccuracy.ToString("F0", Inv)}deg" : "");
         }
 
         private void HandleSessionReset() => WriteRow("EVENT", "SESSION_RESET", "");
@@ -331,9 +326,12 @@ namespace CampusNavigation.Diagnostics
                 Append(ARSession.notTrackingReason.ToString());
 
                 // Alignment
-                QRAnchorRelocalizer qr = QRAnchorRelocalizer.Instance;
-                Append(qr != null && qr.IsRelocalized);
-                Append(qr != null ? qr.ActiveAnchorId : "");
+                GeoMapAligner geo = GeoMapAligner.Instance;
+                Append(geo != null && geo.IsAligned);
+                if (geo != null && geo.HorizontalAccuracy > 0f)
+                    Append(geo.HorizontalAccuracy, "F1");
+                else
+                    AppendEmpty(1);
 
                 // Navigation
                 NavigationSessionManager nav = NavigationSessionManager.Instance;

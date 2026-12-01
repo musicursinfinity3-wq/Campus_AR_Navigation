@@ -11,8 +11,8 @@ namespace CampusNavigation.Navigation
 {
     public class NavigationSessionManager : MonoBehaviour
     {
-        /// <summary>Shown when a route is requested before any QR code scan.</summary>
-        public const string NOT_SCANNED_ERROR = "Scan a campus QR code first to start navigation.";
+        /// <summary>Shown when a route is requested before the position is found (map not aligned yet).</summary>
+        public const string NOT_ALIGNED_ERROR = "Still finding your position. Walk a few steps and look around, then try again.";
 
         public static NavigationSessionManager Instance { get; private set; }
 
@@ -65,7 +65,7 @@ namespace CampusNavigation.Navigation
 
         /// <summary>
         /// True if the user is standing within the arrival radius of this node (ground distance in
-        /// MapRoot-local space). Only meaningful once the map is aligned by a QR scan.
+        /// MapRoot-local space). Only meaningful once the map is aligned.
         /// </summary>
         public bool IsUserAt(CampusNode node)
         {
@@ -119,7 +119,7 @@ namespace CampusNavigation.Navigation
 
         /// <summary>
         /// Route length (m) when navigation to the current destination began, for the banner's progress bar.
-        /// Kept across a rescan or resume to the same destination so the bar doesn't jump back to empty.
+        /// Kept across a re-alignment or resume to the same destination so the bar doesn't jump back to empty.
         /// </summary>
         public float TotalRouteDistance { get; private set; }
 
@@ -142,7 +142,7 @@ namespace CampusNavigation.Navigation
 
         /// <summary>
         /// Raised after navigation was stopped by an AR tracking reset (InterruptNavigation). The
-        /// destination is remembered so navigation can resume after the next QR scan.
+        /// destination is remembered so navigation can resume after the next alignment.
         /// </summary>
         public event Action<CampusNode> OnNavigationInterrupted;
 
@@ -165,20 +165,6 @@ namespace CampusNavigation.Navigation
         private float nextReplanWarningTime;
         private float nextEntranceCheckTime;
 
-        // ---- Distance walked since the last QR scan (for the "scan the next sign" reminder)
-
-        /// <summary>
-        /// Metres the phone has moved over the ground since the last accepted QR scan (or since tracking was
-        /// reset). AR tracking drifts with distance walked, so the UI asks for a rescan after a while.
-        /// </summary>
-        public float DistanceSinceScan { get; private set; }
-
-        private const float WalkSampleInterval = 0.5f;
-        private QRAnchorRelocalizer walkRelocalizer;
-        private Vector3 lastWalkPos;
-        private bool hasWalkPos;
-        private float nextWalkSample;
-
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -191,56 +177,13 @@ namespace CampusNavigation.Navigation
 
         private void OnDestroy()
         {
-            if (walkRelocalizer != null)
-            {
-                walkRelocalizer.OnAnchorScanAccepted -= OnScanForWalkDistance;
-                walkRelocalizer.OnSessionReset -= ResetDistanceSinceScan;
-                walkRelocalizer = null;
-            }
             if (Instance != this)
                 return;
             Instance = null;
             ScreenAwake.Release(ScreenAwakeKey);
         }
 
-        private void OnScanForWalkDistance(string anchorNodeId) => ResetDistanceSinceScan();
-
-        /// <summary>Starts counting the distance walked from zero (called on every accepted QR scan and tracking reset).</summary>
-        public void ResetDistanceSinceScan()
-        {
-            DistanceSinceScan = 0f;
-            hasWalkPos = false;
-        }
-
-        /// <summary>Adds the phone's movement over the ground, sampled twice a second, while the map is aligned.</summary>
-        private void UpdateDistanceSinceScan()
-        {
-            if (walkRelocalizer == null && QRAnchorRelocalizer.Instance != null)
-            {
-                walkRelocalizer = QRAnchorRelocalizer.Instance;
-                walkRelocalizer.OnAnchorScanAccepted += OnScanForWalkDistance;
-                walkRelocalizer.OnSessionReset += ResetDistanceSinceScan;
-            }
-            if (Time.time < nextWalkSample || arCameraTransform == null) return;
-            nextWalkSample = Time.time + WalkSampleInterval;
-
-            if (walkRelocalizer == null || !walkRelocalizer.IsRelocalized)
-            {
-                hasWalkPos = false;
-                return;
-            }
-            Vector3 p = arCameraTransform.position;
-            p.y = 0f;
-            if (hasWalkPos)
-            {
-                float d = Vector3.Distance(p, lastWalkPos);
-                if (d > 0.05f && d < 10f) DistanceSinceScan += d; // ignore jitter and tracking jumps
-            }
-            lastWalkPos = p;
-            hasWalkPos = true;
-        }
-
-        // ---- Route queries for the UI (turn hints, next sign)
+        // ---- Route queries for the UI (turn hints)
 
         /// <summary>
         /// The next corner on the current route where the way bends by at least minTurnDegrees.
@@ -272,61 +215,6 @@ namespace CampusNavigation.Navigation
                 }
             }
             return false;
-        }
-
-        /// <summary>
-        /// The first QR sign along the rest of the route: within maxOffRoute metres of the route and at least
-        /// minAhead metres along it. alongRoute = metres along the route to where the sign is passed.
-        /// </summary>
-        public bool TryGetSignAhead(float maxOffRoute, float minAhead, out CampusNode sign, out float alongRoute)
-        {
-            sign = null;
-            alongRoute = 0f;
-            List<CampusNode> nodes = MapDataManager.Instance?.CurrentMap?.nodes;
-            if (!IsNavigating || nodes == null || activeRoute.Count < 2) return false;
-
-            float best = float.PositiveInfinity;
-            foreach (CampusNode n in nodes)
-            {
-                if (n.nodeType != NodeType.QRAnchor) continue;
-                Vector2 p = new Vector2(n.localPosition.x, n.localPosition.z);
-                float along = 0f, bestOff = float.PositiveInfinity, bestAlong = 0f;
-                for (int i = 0; i < activeRoute.Count - 1; i++)
-                {
-                    Vector2 a = new Vector2(activeRoute[i].x, activeRoute[i].z);
-                    Vector2 b = new Vector2(activeRoute[i + 1].x, activeRoute[i + 1].z);
-                    Vector2 ab = b - a;
-                    float len = ab.magnitude;
-                    float t = len > 0.001f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / (len * len)) : 0f;
-                    float off = Vector2.Distance(p, a + ab * t);
-                    if (off < bestOff) { bestOff = off; bestAlong = along + len * t; }
-                    along += len;
-                }
-                if (bestOff <= maxOffRoute && bestAlong >= minAhead && bestAlong < best)
-                {
-                    best = bestAlong;
-                    sign = n;
-                    alongRoute = bestAlong;
-                }
-            }
-            return sign != null;
-        }
-
-        /// <summary>The QR sign closest to the user (straight-line distance over the ground), or null.</summary>
-        public CampusNode NearestSign(out float distance)
-        {
-            distance = float.PositiveInfinity;
-            List<CampusNode> nodes = MapDataManager.Instance?.CurrentMap?.nodes;
-            if (nodes == null || arCameraTransform == null) return null;
-            Vector3 user = mapRoot != null ? mapRoot.InverseTransformPoint(arCameraTransform.position) : arCameraTransform.position;
-            CampusNode nearest = null;
-            foreach (CampusNode n in nodes)
-            {
-                if (n.nodeType != NodeType.QRAnchor) continue;
-                float d = Vector2.Distance(new Vector2(user.x, user.z), new Vector2(n.localPosition.x, n.localPosition.z));
-                if (d < distance) { distance = d; nearest = n; }
-            }
-            return nearest;
         }
 
         /// <summary>
@@ -376,7 +264,6 @@ namespace CampusNavigation.Navigation
 
         private void Update()
         {
-            UpdateDistanceSinceScan();
 
             if (!IsNavigating || CurrentDestination == null || arCameraTransform == null)
                 return;
@@ -534,13 +421,12 @@ namespace CampusNavigation.Navigation
                 return false;
             }
 
-            // AR navigation requires a QR sign scan (precise position + heading), on the phone and in the
-            // Editor (use the QR Debug Menu's Simulate Scan there). There is no GPS or compass fallback.
-            bool isRelocalized = QRAnchorRelocalizer.Instance != null && QRAnchorRelocalizer.Instance.IsRelocalized;
+            // AR navigation needs the map placed from the phone's position (GeoMapAligner: GPS + camera, VPS2)
+            bool isAligned = GeoMapAligner.Instance != null && GeoMapAligner.Instance.IsAligned;
 
-            if (!isRelocalized)
+            if (!isAligned)
             {
-                const string error = NOT_SCANNED_ERROR;
+                const string error = NOT_ALIGNED_ERROR;
                 Debug.LogWarning($"[NavigationSessionManager] {error}");
                 OnNavigationFailed?.Invoke(error);
                 return false;
@@ -649,7 +535,7 @@ namespace CampusNavigation.Navigation
         /// <summary>
         /// Stops navigation because AR tracking was reset (tracking lost, or the app returned from the
         /// background). The map alignment is no longer valid, so the arrows are cleared, but the
-        /// destination is remembered so the UI can resume after the next QR scan.
+        /// destination is remembered so the UI can resume after the next alignment.
         /// When not navigating, this just clears any stale state (same as StopNavigation).
         /// </summary>
         public void InterruptNavigation()
@@ -664,7 +550,7 @@ namespace CampusNavigation.Navigation
             InterruptedDestinationId = destination.id;
             InterruptedDestinationLabel = string.IsNullOrEmpty(destination.label) ? destination.id : destination.label;
 
-            Debug.Log($"[NavigationSessionManager] Navigation interrupted (AR tracking reset). Will resume to '{InterruptedDestinationLabel}' after a QR scan.");
+            Debug.Log($"[NavigationSessionManager] Navigation interrupted (AR tracking reset). Will resume to '{InterruptedDestinationLabel}' once the position is found again.");
             StopNavigation();
             OnNavigationInterrupted?.Invoke(destination);
         }

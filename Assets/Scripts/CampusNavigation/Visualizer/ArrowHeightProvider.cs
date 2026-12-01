@@ -144,7 +144,7 @@ namespace CampusNavigation.Visualizer
 
             // 1. Floor expected from the phone's height. Followed at a limited speed, and frozen while the phone
             //    points far down (being lowered or looked at), so the arrows don't drop with the phone.
-            // The map was just moved (QR scan, Turn sign): start the camera estimate afresh instead of slowly
+            // The map was just moved (GPS/VPS alignment): start the camera estimate afresh instead of slowly
             if (mapRoot.position != lastRootPos || mapRoot.rotation != lastRootRot)
             {
                 lastRootPos = mapRoot.position;

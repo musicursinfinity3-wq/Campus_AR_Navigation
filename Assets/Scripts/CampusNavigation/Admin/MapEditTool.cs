@@ -10,10 +10,10 @@ namespace CampusNavigation.Admin
 {
     /// <summary>
     /// Admin > Map Editor: a full-screen top-down map of the campus model (buildings, paths, blocked areas,
-    /// entrances and QR signs, and you after a QR scan). Four tabs choose what is edited:
+    /// entrances, and you once the map is aligned by GPS/VPS). Four tabs choose what is edited:
     ///   Blocked areas and Buildings: move, turn, reshape, add, delete (buildings also height and name);
     ///   Paths: walkways (centre line + width) and paved areas: move, turn, reshape, add, delete, width;
-    ///   Markers: move entrances and QR signs, turn QR signs (no add or delete: do that in the Unity Editor).
+    ///   Markers: move entrances (no add or delete: do that in the Unity Editor).
     /// The view can be panned, zoomed and turned (two fingers; the compass puts north back up).
     /// Save &amp; apply writes map_edits.json and rebuilds the routes on this phone (MapEdits); marker moves go straight
     /// into the phone's campus map and marker_fixes.json, like Fix Marker on Site.
@@ -113,7 +113,7 @@ namespace CampusNavigation.Admin
         {
             if (!arMode)
             {
-                if (!TryUser(out _, out _)) { StartScan(thenAR: true); return; } // scan first, then AR opens by itself
+                if (!TryUser(out _, out _)) { Status("Still finding your position: walk a few steps and look around.", 4f); return; }
                 arMode = true;
                 setXRay?.Invoke(true);
                 gesture = Gesture.None;
@@ -247,7 +247,7 @@ namespace CampusNavigation.Admin
                 Vector2 p = ToScreen(e.pos);
                 switch (e.kind)
                 {
-                    case WalkLogData.EventKind.Scan: Square(p, 12f * S, SignColor); break;
+                    case WalkLogData.EventKind.Aligned: Square(p, 12f * S, AlignedColor); break;
                     case WalkLogData.EventKind.Start: Dot(p, 12f * S, Color.white); break;
                     case WalkLogData.EventKind.Arrived: Dot(p, 16f * S, WalkOnRoute); break;
                     case WalkLogData.EventKind.ArrivedTapped: Dot(p, 16f * S, WalkOnRoute); Dot(p, 8f * S, Color.white); break;
@@ -269,40 +269,6 @@ namespace CampusNavigation.Admin
                     if (d < best) { best = d; text = $"{e.clock}: {e.text}"; }
                 }
             return text != null;
-        }
-
-        // ------------------------------------------------------------------ Scan QR (align the map from here)
-
-        private bool scanning, arAfterScan;
-
-        /// <summary>
-        /// Scan QR: hides the map so the camera shows, with the scan frame (drawn by AdminToolsController). When the
-        /// map aligns, it goes back to where you were, or into AR if you pressed AR before scanning.
-        /// </summary>
-        private void StartScan(bool thenAR)
-        {
-            AdminToolsController tools = AdminToolsController.Instance;
-            if (tools == null) return;
-            SetFrozen(false);
-            gesture = Gesture.None;
-            scanning = true;
-            arAfterScan = thenAR;
-            tools.StartAlignScan(() =>
-            {
-                scanning = false;
-                ApplyCanvasMode();
-                if (arAfterScan && !arMode) ToggleAR();
-                else Status("Map aligned. Your edits now line up with this sign.", 4f);
-            });
-            ApplyCanvasMode();
-        }
-
-        private void StopScan()
-        {
-            if (!scanning) return;
-            scanning = false;
-            AdminToolsController.Instance?.StopAlignScan();
-            ApplyCanvasMode();
         }
 
         private void ToggleFreeze()
@@ -341,7 +307,7 @@ namespace CampusNavigation.Admin
         /// <summary>2D: dark background and the map; AR: only the overlay (camera, or the frozen picture, behind).</summary>
         private void ApplyCanvasMode()
         {
-            bool cameraView = arMode || scanning;
+            bool cameraView = arMode;
             if (backgroundGraphic != null) backgroundGraphic.gameObject.SetActive(!cameraView);
             if (mapContainer != null) mapContainer.gameObject.SetActive(!cameraView);
             if (frozenImage != null && !frozen) frozenImage.gameObject.SetActive(false);
@@ -447,7 +413,6 @@ namespace CampusNavigation.Admin
 
         public void Close()
         {
-            StopScan();
             if (arMode) ToggleAR();
             HideCanvas();
             gesture = Gesture.None;
@@ -549,10 +514,10 @@ namespace CampusNavigation.Admin
         private static bool TryUser(out Vector2 pos, out Vector2 dir)
         {
             pos = dir = Vector2.zero;
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
+            GeoMapAligner geo = GeoMapAligner.Instance;
             Transform model = MapEdits.Model;
             Camera cam = Camera.main;
-            if (scanner == null || !scanner.IsRelocalized || model == null || cam == null) return false;
+            if (geo == null || !geo.IsAligned || model == null || cam == null) return false;
             Vector3 p = model.InverseTransformPoint(cam.transform.position);
             Vector3 f = model.InverseTransformDirection(AdminMiniMap.FacingDirection(cam.transform));
             pos = new Vector2(p.x, p.z);
@@ -564,7 +529,7 @@ namespace CampusNavigation.Admin
 
         // ------------------------------------------------------------------ input
 
-        private enum Gesture { None, Pending, Pan, Pinch, DragCorner, DragShape, RotateShape, TurnSign, Ignored }
+        private enum Gesture { None, Pending, Pan, Pinch, DragCorner, DragShape, RotateShape, Ignored }
 
         private Gesture gesture;
         private int pointerCountPrev;
@@ -583,7 +548,6 @@ namespace CampusNavigation.Admin
 
         private float HandlePx => 60f * S;
         private Vector2 RotateHandlePx(Vector2 centreScreen) => centreScreen + new Vector2(0f, 120f * S);
-        private Vector2 SignHandlePx(MapShapeState s) => ToScreen(s.points[0]) + Rot(MapEdits.HeadingToMapDir(s.heading), viewAngle) * 110f * S;
 
         public void Update()
         {
@@ -604,8 +568,7 @@ namespace CampusNavigation.Admin
         {
             if (wasRebuilding && !MapEdits.IsRebuilding) Status(MapEdits.LastMessage, 8f);
             wasRebuilding = MapEdits.IsRebuilding;
-            if (scanning && !AdminToolsController.AlignScanActive) { scanning = false; ApplyCanvasMode(); } // stopped elsewhere
-            if (keyboard != null || renamingInline || scanning) { gesture = Gesture.None; pointerCountPrev = 0; return; }
+            if (keyboard != null || renamingInline) { gesture = Gesture.None; pointerCountPrev = 0; return; }
 
             ReadPointers();
             int count = pointers.Count;
@@ -724,20 +687,6 @@ namespace CampusNavigation.Admin
                         dirty = true;
                         Status($"Turned {deg:+0;-0;0}°", 1f);
                         break;
-                    case Gesture.TurnSign:
-                        if (!HasSelection || !moved) break;
-                        if (!undoPushedForDrag) { PushUndo(); undoPushedForDrag = true; }
-                        Vector2 mapDir;
-                        if (arMode)
-                        {
-                            if (!TryToMap(pos, out Vector2 aim)) break;
-                            mapDir = (aim - Selected.points[0]) * 100f; // metres -> enough length for the check below
-                        }
-                        else mapDir = Rot(pos - ToScreen(Selected.points[0]), -viewAngle);
-                        if (mapDir.sqrMagnitude > 1f) Selected.heading = MapEdits.MapDirToHeading(mapDir);
-                        dirty = true;
-                        Status($"Sign faces {Compass(Selected.heading)}", 1f);
-                        break;
                 }
             }
             lastPos = pos;
@@ -797,7 +746,6 @@ namespace CampusNavigation.Admin
 
             if (sel.kind == MapShapeKind.Marker)
             {
-                if (sel.isSign && Vector2.Distance(SignHandlePx(sel), pos) < HandlePx) return Gesture.TurnSign;
                 if (Vector2.Distance(ToScreen(pts[0]), pos) < HandlePx && TryToMap(pos, out Vector2 under))
                 {
                     dragCorner = 0;
@@ -1043,7 +991,7 @@ namespace CampusNavigation.Admin
 
         private void FaceMyWay()
         {
-            if (!TryUser(out Vector2 me, out Vector2 dir)) { Status("Scan a QR sign first so the map knows where you are.", 3f); return; }
+            if (!TryUser(out Vector2 me, out Vector2 dir)) { Status("Still finding your position: walk a few steps and look around.", 3f); return; }
             // turn the view so the direction you face points up the screen
             viewAngle = Mathf.Repeat(90f - Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg, 360f);
             view = me;
@@ -1130,7 +1078,7 @@ namespace CampusNavigation.Admin
         private static readonly Color PlusColor = new Color(0.30f, 0.85f, 1f, 1f);
         private static readonly Color MoveColor = new Color(1f, 0.62f, 0.04f, 1f);
         private static readonly Color TurnColor = new Color(0.45f, 0.95f, 0.45f, 1f);
-        private static readonly Color SignColor = new Color(0.35f, 0.6f, 1f, 1f);
+        private static readonly Color AlignedColor = new Color(0.35f, 0.6f, 1f, 1f); // walk log: map aligned here
         private static readonly Color EntranceColor = new Color(0.35f, 1f, 0.45f, 1f);
         private static readonly Color UserColor = new Color(0.1f, 0.65f, 1f, 1f);
         private static readonly Color NewColor = new Color(1f, 0.85f, 0.2f, 1f);
@@ -1250,7 +1198,7 @@ namespace CampusNavigation.Admin
 
         private void FillOverlay()
         {
-            if (capturing || scanning) return; // Freeze: one clean frame for the picture; Scan QR: clear camera view
+            if (capturing) return; // Freeze: one clean frame for the picture
             float line = 3f * S;
 
             // paths, then buildings, then blocked areas on top
@@ -1283,19 +1231,14 @@ namespace CampusNavigation.Admin
             // walks: where the phone was (Walks button), under the markers
             foreach (WalkLogData w in shownWalks) DrawWalk(w);
 
-            // markers: bigger in the Markers tab; QR signs show which way they face
+            // markers (entrances): bigger in the Markers tab
             bool markerTab = tab == Tab.Markers;
             foreach (MapShapeState s in shapes)
             {
                 if (s.kind != MapShapeKind.Marker || s.points.Count == 0) continue;
                 Vector2 p = ToScreen(s.points[0]);
                 float r = (markerTab ? 14f : 9f) * S;
-                if (s.isSign)
-                {
-                    if (markerTab) Line(p, p + Rot(MapEdits.HeadingToMapDir(s.heading), viewAngle) * 40f * S, 4f * S, SignColor);
-                    Square(p, r, SignColor);
-                }
-                else Dot(p, r, EntranceColor);
+                Dot(p, r, EntranceColor);
             }
 
             MapShapeState sel = Selected;
@@ -1304,14 +1247,7 @@ namespace CampusNavigation.Admin
                 Vector2 p = ToScreen(sel.points[0]);
                 Dot(p, 30f * S, MoveColor);
                 Dot(p, 22f * S, Background);
-                if (sel.isSign) Square(p, 14f * S, SignColor); else Dot(p, 14f * S, EntranceColor);
-                if (sel.isSign)
-                {
-                    Vector2 h = SignHandlePx(sel);
-                    Line(p, h, 4f * S, TurnColor);
-                    Dot(h, 22f * S, TurnColor);
-                    Dot(h, 9f * S, Background);
-                }
+                Dot(p, 14f * S, EntranceColor);
             }
             else if (sel != null)
             {
@@ -1500,7 +1436,7 @@ namespace CampusNavigation.Admin
                     return string.IsNullOrEmpty(s.name) ? n : $"{n} ({s.name})";
                 }
                 case MapShapeKind.Marker:
-                    return s.isSign ? s.name : s.name + " (entrance)";
+                    return s.name + " (entrance)";
                 default:
                 {
                     string t = s.isNew ? "New area" : $"Blocked {s.index + 1}";
@@ -1549,24 +1485,13 @@ namespace CampusNavigation.Admin
             string info;
             if (MapEdits.IsRebuilding) info = $"Rebuilding routes on this phone… {MapEdits.RebuildProgress * 100f:F0}%";
             else if (!string.IsNullOrEmpty(status) && Time.unscaledTime < statusUntil) info = status;
-            else if (arMode && NavigationSessionManager.Instance != null && NavigationSessionManager.Instance.DistanceSinceScan > 30f)
-                info = $"Walked {NavigationSessionManager.Instance.DistanceSinceScan:0} m since the last scan: scan a nearby QR sign for accurate edits.";
+            else if (arMode && GeoMapAligner.Instance != null && GeoMapAligner.Instance.IsWeakSignal)
+                info = "Weak GPS/VPS signal here: the map may be a few metres off, so check edits again in a better spot.";
             else if (dirty) info = "Unsaved changes. Save & apply to use them.";
             else info = MapEdits.RoutesUseEdits ? "Routes use your phone edits." : "Routes use this APK's map.";
-            if (scanning)
-            {
-                QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-                info = scanner != null && scanner.IsSignInView ? scanner.ScanHint : "Fit any QR sign inside the frame and hold still.";
-            }
             GUILayout.BeginHorizontal();
-            GUILayout.Label(info, hintStyle, GUILayout.MaxWidth(sw - 64f - 270f));
+            GUILayout.Label(info, hintStyle, GUILayout.MaxWidth(sw - 64f));
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(scanning ? "Cancel scan" : "Scan QR", scanning ? buttonStyle : primaryStyle,
-                    GUILayout.Width(250f), GUILayout.Height(72f)))
-            {
-                if (scanning) StopScan();
-                else StartScan(thenAR: false);
-            }
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
 
@@ -1578,11 +1503,6 @@ namespace CampusNavigation.Admin
             if (walksOpen)
             {
                 DrawWalksPanel();
-            }
-            else if (scanning)
-            {
-                GUILayout.Label("Scanning a QR sign to line the map up with where you stand. Editing waits until it's done.", textStyle);
-                if (Button("Cancel scan")) StopScan();
             }
             else if (renamingInline && sel != null)
             {
@@ -1607,10 +1527,8 @@ namespace CampusNavigation.Admin
             }
             else if (sel != null && sel.kind == MapShapeKind.Marker)
             {
-                GUILayout.Label($"{Title(sel)}" + (sel.isSign ? $" · faces {Compass(sel.heading)}" : ""), textStyle);
-                GUILayout.Label(sel.isSign
-                    ? "Drag the sign to move it; drag the green dot to set which way it faces. Fix Marker on Site is more exact."
-                    : "Drag the entrance to move it.", hintStyle);
+                GUILayout.Label(Title(sel), textStyle);
+                GUILayout.Label("Drag the entrance to move it. Fix Marker on Site (stand at the door) is more exact.", hintStyle);
                 GUILayout.BeginHorizontal();
                 if (Button("Undo")) Undo();
                 if (Button("Deselect")) selected = -1;
@@ -1657,7 +1575,7 @@ namespace CampusNavigation.Admin
             else
             {
                 GUILayout.Label(tab == Tab.Markers
-                    ? "Tap an entrance (green) or QR sign (blue) to move it. Two fingers: zoom and turn the map."
+                    ? "Tap an entrance (green) to move it. Two fingers: zoom and turn the map."
                     : "Tap a shape to edit it. Two fingers: zoom and turn the map. Tap the compass for north up.", hintStyle);
                 GUILayout.BeginHorizontal();
                 switch (tab)
@@ -1680,7 +1598,7 @@ namespace CampusNavigation.Admin
                 else if (Button("Center on me"))
                 {
                     if (TryUser(out Vector2 me, out _)) { view = me; zoom = Mathf.Max(zoom, 6f); }
-                    else Status("Scan a QR sign first so the map knows where you are.", 3f);
+                    else Status("Still finding your position: walk a few steps and look around.", 3f);
                 }
                 if (!arMode && Button("Face my way")) FaceMyWay();
                 if (!arMode) GUILayout.EndHorizontal();
@@ -1701,7 +1619,7 @@ namespace CampusNavigation.Admin
             GUILayout.EndArea();
 
             // AR: Freeze / Live at the top right of the camera view
-            if (arMode && !scanning && GUI.Button(FreezeRectGui(sw, top), frozen ? "Live" : "Freeze", frozen ? primaryStyle : buttonStyle))
+            if (arMode && GUI.Button(FreezeRectGui(sw, top), frozen ? "Live" : "Freeze", frozen ? primaryStyle : buttonStyle))
                 ToggleFreeze();
             GUI.matrix = old;
         }

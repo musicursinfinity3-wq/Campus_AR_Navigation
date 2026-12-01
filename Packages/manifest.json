@@ -1,16 +1,13 @@
 {
   "dependencies": {
     "com.nianticspatial.nsdk": "https://github.com/nianticspatial/nsdk-library-upm.git",
-    "com.unity.ai.inference": "2.6.1",
     "com.unity.ai.navigation": "2.0.17",
     "com.unity.cloud.gltfast": "6.20.0",
     "com.unity.device-simulator.devices": "1.0.1",
     "com.unity.feature.development": "1.0.2",
     "com.unity.ide.rider": "3.0.40",
     "com.unity.inputsystem": "1.19.0",
-    "com.unity.learn.iet-framework": "6.0.2",
     "com.unity.mobile.android-logcat": "1.4.7",
-    "com.unity.multiplayer.center": "1.0.1",
     "com.unity.pipeline": "0.9.1-exp.1",
     "com.unity.render-pipelines.universal": "17.3.0",
     "com.unity.searcher": "4.9.5",

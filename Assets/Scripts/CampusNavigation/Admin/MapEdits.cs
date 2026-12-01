@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using CampusNavigation.Data;
+using CampusNavigation.Localization;
 using Unity.AI.Navigation;
 using UnityEngine;
 using UnityEngine.AI;
@@ -65,7 +66,7 @@ namespace CampusNavigation.Admin
         public List<MapEditPath> paths = new List<MapEditPath>();
     }
 
-    /// <summary>Path = walkway (a centre line with a width), Paved = paved area (outline), Marker = entrance or QR sign.</summary>
+    /// <summary>Path = walkway (a centre line with a width), Paved = paved area (outline), Marker = entrance.</summary>
     public enum MapShapeKind { Blocked, Building, Path, Paved, Marker }
 
     /// <summary>A blocked area or a building as the phone's Map Editor works on it (CampusModel-local outline).</summary>
@@ -84,9 +85,7 @@ namespace CampusNavigation.Admin
         public string pathSource = "";  // paths: "osm", "extra" or "area" (osmId or index says which one)
         public string pathKind = "";
         public float width;             // walkways (m)
-        public string nodeId = "";      // markers: campus map node
-        public bool isSign;             // markers: QR sign (else entrance)
-        public float heading;           // QR signs: facing yaw in MapRoot space (degrees), as CampusNode.qrFacingEuler.y
+        public string nodeId = "";      // markers: campus map node (an entrance)
 
         public bool IsLine => kind == MapShapeKind.Path;
         public int MinPoints => kind == MapShapeKind.Path ? 2 : kind == MapShapeKind.Marker ? 1 : 3;
@@ -95,7 +94,7 @@ namespace CampusNavigation.Admin
         {
             kind = kind, index = index, osmType = osmType, osmId = osmId, name = name, height = height,
             points = new List<Vector2>(points), deleted = deleted, isNew = isNew, locked = locked,
-            pathSource = pathSource, pathKind = pathKind, width = width, nodeId = nodeId, isSign = isSign, heading = heading,
+            pathSource = pathSource, pathKind = pathKind, width = width, nodeId = nodeId,
         };
     }
 
@@ -410,23 +409,21 @@ namespace CampusNavigation.Admin
             return list;
         }
 
-        // ------------------------------------------------------------------ markers (entrances and QR signs)
+        // ------------------------------------------------------------------ markers (entrances)
 
-        /// <summary>Entrances and QR signs from the campus map, as they are now (moves are saved straight into it).</summary>
+        /// <summary>Entrances from the campus map, as they are now (moves are saved straight into it).</summary>
         private static void AddMarkers(List<MapShapeState> list)
         {
             CampusMapData map = MapDataManager.Instance != null ? MapDataManager.Instance.CurrentMap : null;
             if (map?.nodes == null || mapRoot == null) return;
             foreach (CampusNode n in map.nodes)
             {
-                if (n.nodeType != NodeType.QRAnchor && n.nodeType != NodeType.Destination) continue;
+                if (n.nodeType != NodeType.Destination) continue;
                 list.Add(new MapShapeState
                 {
                     kind = MapShapeKind.Marker,
                     nodeId = n.id,
                     name = string.IsNullOrEmpty(n.label) ? n.id : n.label,
-                    isSign = n.nodeType == NodeType.QRAnchor,
-                    heading = n.qrFacingEuler.y,
                     points = new List<Vector2> { RootToModel2D(n.localPosition) },
                 });
             }
@@ -438,23 +435,8 @@ namespace CampusNavigation.Admin
             return new Vector2(m.x, m.z);
         }
 
-        /// <summary>A QR sign's facing (yaw in MapRoot space) as a direction on the map (x = east, y = north).</summary>
-        public static Vector2 HeadingToMapDir(float yaw)
-        {
-            float r = yaw * Mathf.Deg2Rad;
-            Vector3 d = model.InverseTransformDirection(mapRoot.TransformDirection(new Vector3(Mathf.Sin(r), 0f, Mathf.Cos(r))));
-            Vector2 v = new Vector2(d.x, d.z);
-            return v.sqrMagnitude > 0.0001f ? v.normalized : Vector2.up;
-        }
-
-        public static float MapDirToHeading(Vector2 dir)
-        {
-            Vector3 d = mapRoot.InverseTransformDirection(model.TransformDirection(new Vector3(dir.x, 0f, dir.y)));
-            return Mathf.DeltaAngle(0f, Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg);
-        }
-
         /// <summary>
-        /// Moves and turns the markers the Map Editor changed, saves the phone's campus map and writes each change to
+        /// Moves the entrances the Map Editor changed, saves the phone's campus map and writes each change to
         /// marker_fixes.json (the same file Fix Marker on Site writes; the Editor imports it with Import Marker Fixes
         /// from Phone). Returns the number of markers changed.
         /// </summary>
@@ -463,28 +445,28 @@ namespace CampusNavigation.Admin
             error = null;
             CampusMapData map = MapDataManager.Instance != null ? MapDataManager.Instance.CurrentMap : null;
             if (map?.nodes == null || !EnsureCaptured()) return 0;
-            var changed = new List<(CampusNode node, string kind)>();
+            var changed = new List<CampusNode>();
             foreach (MapShapeState s in shapes)
             {
                 if (s.kind != MapShapeKind.Marker || s.points.Count == 0) continue;
                 CampusNode n = map.nodes.Find(x => x.id == s.nodeId);
                 if (n == null) continue;
-                bool moved = Vector2.Distance(RootToModel2D(n.localPosition), s.points[0]) > 0.01f;
-                bool turned = s.isSign && Mathf.Abs(Mathf.DeltaAngle(n.qrFacingEuler.y, s.heading)) > 0.1f;
-                if (!moved && !turned) continue;
-                if (moved)
+                if (Vector2.Distance(RootToModel2D(n.localPosition), s.points[0]) <= 0.01f) continue;
+                Vector3 root = mapRoot.InverseTransformPoint(model.TransformPoint(new Vector3(s.points[0].x, 0f, s.points[0].y)));
+                n.localPosition = new Vector3(root.x, n.localPosition.y, root.z); // keep the marker's height
+                // keep its GPS position in step (used by GeoJSON/KML exports and the GPS-based Fix Marker)
+                if (GeoMapAligner.TryLocalToLatLon(n.localPosition, out double lat, out double lon))
                 {
-                    Vector3 root = mapRoot.InverseTransformPoint(model.TransformPoint(new Vector3(s.points[0].x, 0f, s.points[0].y)));
-                    n.localPosition = new Vector3(root.x, n.localPosition.y, root.z); // keep the marker's height
+                    n.latitude = lat;
+                    n.longitude = lon;
                 }
-                if (turned) n.qrFacingEuler = new Vector3(0f, s.heading, 0f);
-                changed.Add((n, s.isSign ? "QRSign" : "Entrance"));
+                changed.Add(n);
             }
             if (changed.Count == 0) return 0;
             if (!MapDataManager.Instance.SaveMapSilently(map)) error = "The markers moved, but the phone's map could not be saved.";
-            foreach (var (node, kind) in changed)
-                if (!AdminToolsController.WriteMarkerFix(node, kind, out string e)) error = e;
-            Debug.Log($"[MapEdits] {changed.Count} marker(s) moved or turned in the Map Editor.");
+            foreach (CampusNode node in changed)
+                if (!AdminToolsController.WriteMarkerFix(node, out string e)) error = e;
+            Debug.Log($"[MapEdits] {changed.Count} entrance(s) moved in the Map Editor.");
             return changed.Count;
         }
 

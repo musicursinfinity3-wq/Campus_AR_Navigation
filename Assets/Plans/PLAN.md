@@ -1,5 +1,43 @@
 # Hardened Navigation and Authoring Refinement Plan
 
+> **2026-12-02 (online folder only): positioning switched to GPS/VPS (NSDK 4.x VPS2) and the QR system was removed (see DECISIONS.md and Phase 5 below).**
+> In Phase 4, everything about QR signs is **superseded** in this folder: 19.1–19.4 (sign markers, images, printing), 21.2 QR Sign Check, 21.5 scan frame / Adjust sign, Step 23.1–23.3 (scan gates, scan window, rescan on arrival), and the Alignment / Sign Check verification items. The model, NavMesh, arrows, arrow height and the other Admin tools still apply. The offline QR version keeps its own PLAN.md.
+
+## Phase 5: Online positioning (NSDK 4.x VPS2) (2026-12-01)
+
+### Step 24: GPS/VPS alignment, QR removal
+- [x] 24.1 NSDK 4.1 installed; XR provider "Niantic Spatial NSDK + Google ARCore"; Scaniverse sign-in (user).
+- [x] 24.2 GeoTest scene + `GeoTestController` (VPS2 state, accuracy, entrance poles, settle timers, CSV).
+- [x] 24.3 `GeoMapAligner`: lat/lon → MapRoot (origin from `campus_map.json`); first-alignment gate; smooth self-correction; freeze on weak signal; occlusion only when precise; session reset / resume handling.
+- [x] 24.4 App flow: positioning panel instead of the scan screen; navigation needs `IsAligned`; arrival re-aligns by itself.
+- [x] 24.5 QR system removed from all scripts (runtime and Editor), `campus_map.json` (7 QR nodes) and the QR assets; Fix Marker on Site converted to GPS; walk log and telemetry log alignment and accuracy.
+- [x] 24.6 Packages trimmed: ai.inference, multiplayer.center, learn.iet-framework removed (glTFast and XRI kept: in use).
+- [ ] 24.7 Scene wiring (user): AR Vps2 Manager, Geo Map Aligner, UserNavigationUI `aligner`, Rescan Button → ShowPositioningPanel, remove QR objects and ARTrackedImageManager; Build Settings (package `com.bsu.campusnav.online`).
+- [ ] 24.8 Device test: daylight CE → CIS (GeoTest scene and the real app, Walk Test Log on).
+
+### Step 25: Routing option A — follow the drawn walkways (chosen 2026-12-01, not built)
+- [ ] 25.1 Route graph from the walkways drawn in the Campus Map Editor; A* on it.
+- [ ] 25.2 Snap the user onto the walkway when within the GPS error.
+- [ ] 25.3 Off the walkway: short NavMesh connector back onto it.
+- [ ] 25.4 More than about 25 m from any walkway: "Head to the nearest walkway" instead of a route.
+- [ ] 25.5 Bigger NavMesh agent radius so connectors keep clear of walls.
+- [ ] 25.6 Device test: arrows stay on the walkway (catwalk) instead of cutting across.
+
+### Later (agreed 2026-12-01)
+- [ ] Walk-track overlay in the Campus Map Editor (from Admin walk logs only).
+- [ ] Online office data + admin page.
+- [ ] GeoJSON export (maybe).
+- [ ] Replace the XRI-based XR Origin (AR Rig) so XR Interaction Toolkit can be removed.
+
+### Verification & Testing (Phase 5) — pass criteria proposed, not yet confirmed by the user
+- [ ] Position error at real entrances: median ≤ 3 m, max 5 m.
+- [ ] First alignment: within ±5 m in 30 s in 4 of 5 starts.
+- [ ] Heading within ±10°.
+- [ ] No map jumps over 1 m while walking.
+- [ ] Credits: ≤ 650 per 10 minutes of use.
+- [ ] Fix Marker on Site: a GPS-fixed entrance survives a restart; Import Marker Fixes moves the scene marker.
+
+
 > **2026-11-26: switched to a 3D campus model + NavMesh (see DECISIONS.md and Phase 4 below).**
 > Phases 1–3 were written for the walked, recorded node graph with A*. Everything about recording (NodeRecorder, Edit Map, junctions, spurs, breadcrumbs), the node graph and A* is **superseded**: the code is removed and backed up (`Backups/..._before-NavMesh.zip`, branch `backup/2026-11-26-before-navmesh`). Still relevant from Phase 3: Step 9 (field baseline: now uses the Admin Walk Test Log), 11 (off-route: now handled by live NavMesh re-planning), 12 (arrow height: replaced by Phase 4 Step 20), 13 (2D map fallback: dropped 2026-11-27), 14 (directory), 15 (tracking loss and power).
 

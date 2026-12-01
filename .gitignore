@@ -29,3 +29,13 @@ Thumbs.db
 # Unity generated build diagnostics
 /*_BackUpThisFolder_ButDontShipItWithYourGame/
 /*_BurstDebugInformation_DoNotShip/
+
+# Unity engine DLLs copied for offline compile checks (not part of the project)
+/_UnityManaged/
+
+# Android native build temp files (CMake/Ninja, regenerated on every build)
+/.utmp/
+
+# Built apps
+*.apk
+*.aab

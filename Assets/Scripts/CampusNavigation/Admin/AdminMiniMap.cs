@@ -8,10 +8,9 @@ namespace CampusNavigation.Admin
 {
     /// <summary>
     /// Small heading-up map for the Admin tools (top right, toggled with the Map button on the tool cards).
-    /// Draws the campus model as the phone uses it (buildings, walkways, paved and blocked areas, entrances and
-    /// QR signs, the route while navigating) around you, turned so the way you face is up. If you stand against a
-    /// real wall but your dot is inside or metres away from that building here, the model (or the sign you aligned
-    /// with) is off there. A uGUI mesh in screen pixels on its own overlay canvas; AdminToolsController places it and
+    /// Draws the campus model as the phone uses it (buildings, walkways, paved and blocked areas, entrances, the
+    /// route while navigating) around you, turned so the way you face is up. If you stand against a real wall but
+    /// your dot is inside or metres away from that building here, the model (or the GPS/VPS alignment) is off there. A uGUI mesh in screen pixels on its own overlay canvas; AdminToolsController places it and
     /// handles taps. Created in code; no scene setup.
     /// </summary>
     public class AdminMiniMap : MonoBehaviour
@@ -36,7 +35,6 @@ namespace CampusNavigation.Admin
         private static readonly Color BlockedColor = new Color(1f, 0.20f, 0.85f, 0.35f);
         private static readonly Color RouteColor = new Color(0.15f, 0.60f, 1f, 1f);
         private static readonly Color EntranceColor = new Color(0.20f, 0.95f, 0.35f, 1f);
-        private static readonly Color SignColor = new Color(0.25f, 0.55f, 1f, 1f);
         private static readonly Color MeColor = new Color(0.15f, 0.60f, 1f, 1f);
 
         private Canvas canvas;
@@ -101,9 +99,9 @@ namespace CampusNavigation.Admin
         private void LateUpdate()
         {
             Ready = false;
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
+            GeoMapAligner geo = GeoMapAligner.Instance;
             Camera cam = Camera.main;
-            if (scanner != null && scanner.IsRelocalized && cam != null)
+            if (geo != null && geo.IsAligned && cam != null)
             {
                 if (shapes == null || Time.unscaledTime - shapesTime > 10f)
                 {
@@ -240,7 +238,7 @@ namespace CampusNavigation.Admin
 
                 foreach (MapShapeState s in shapes)
                     if (s.kind == MapShapeKind.Marker && s.points.Count > 0 && (s.points[0] - me).sqrMagnitude < reach2)
-                        Dot(ToPx(s.points[0]), 6f, s.isSign ? SignColor : EntranceColor);
+                        Dot(ToPx(s.points[0]), 6f, EntranceColor);
 
                 // You: facing cone, then the dot
                 Vector2 c = Centre;

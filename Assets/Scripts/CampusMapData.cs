@@ -11,23 +11,23 @@ namespace CampusNavigation.Data
     {
         Waypoint,       // Standard breadcrumb node along a sidewalk
         Intersection,   // Fork or junction where paths split/join
-        Destination,    // Notable landmark (e.g., "Library", "Cafeteria", "Room 101")
-        QRAnchor        // Physical calibration point with an attached QR code
+        Destination     // Building entrance (a navigation destination)
+        // 3 was QRAnchor (QR signs, removed 2026-12-02 with the switch to GPS/VPS). Old map files that still
+        // have nodeType 3 load fine: those nodes are simply ignored (nothing looks for that value).
     }
 
     [Serializable]
     public class CampusNode
     {
-        public string id;               // Unique ID: e.g. "node_001" or "qr_hall_a"
+        public string id;               // Unique ID: e.g. "node_001"
         public string label;            // Human-readable name (e.g. "Science Hall Entrance")
         public NodeType nodeType;       // Classification of the node
         
-        // Position in meters in MapRoot-local space (AR-tracked; +Z = the direction the camera faced
-        // when the map was started). This is the only position the app uses.
+        // Position in metres in MapRoot-local space (x = east, z = north, y = up). Routing and the arrows use this.
         public Vector3 localPosition;
 
-        // Legacy GPS metadata (GPS was removed 2026-11-10). Kept only so older map files still load;
-        // the app no longer reads or writes these fields.
+        // GPS position of the node (WGS84). Written by the Editor export and by Fix Marker on Site (GPS);
+        // GeoMapAligner converts between this and localPosition with the map's origin (originLatitude/Longitude).
         public double latitude;
         public double longitude;
         public float altitude;
@@ -35,11 +35,6 @@ namespace CampusNavigation.Data
         public int sampleCount;
 
         public long recordedTimestamp;     // Unix timestamp (ms) when node was recorded
-
-        // QR Anchor data (populated only if nodeType == NodeType.QRAnchor)
-        public string qrPayload;        // Decoded string / Reference image name
-        public Vector3 qrFacingEuler;   // Expected orientation/yaw (y component stores horizontal heading in degrees)
-        public int anchorVersion = 0;   // 0 = legacy (camera Euler yaw), 2 = wall-normal projected in MapRoot space
     }
 
     [Serializable]
@@ -60,100 +55,13 @@ namespace CampusNavigation.Data
         public string campusName = "Main Campus";
         public long savedTimestamp;     // Unix timestamp (ms) set on every save
         
-        // Legacy GPS origin (GPS was removed 2026-11-10). Kept only so older map files still load; unused.
+        // GPS origin of MapRoot-local (0, 0, 0): GeoMapAligner places the map with it (x = east, z = north).
         public double originLatitude;
         public double originLongitude;
         public float originAltitude;
 
         public List<CampusNode> nodes = new List<CampusNode>();
         public List<CampusEdge> edges = new List<CampusEdge>();
-
-        /// <summary>
-        /// Current QR anchor convention version for wall-mounted image markers.
-        /// Version 2 stores heading and position in MapRoot-local space using projected wall normals.
-        /// </summary>
-        public const int CURRENT_ANCHOR_VERSION = 2;
-
-        /// <summary>
-        /// Computes the horizontal facing heading in degrees [-180, 180] from a marker's outward normal.
-        /// If mapRoot is null, calculates in World Space (used at runtime on detected markers).
-        /// If mapRoot is provided, calculates in MapRoot Local Space (used at recording time).
-        /// </summary>
-        public static float ComputeMarkerHeading(Transform markerTransform, Transform mapRoot, out bool isFlat)
-        {
-            isFlat = false;
-            if (markerTransform == null)
-                return 0f;
-
-            // In ARFoundation ARTrackedImage, transform.up points perpendicular OUT of the image surface.
-            Vector3 outwardNormal = markerTransform.up;
-            Vector3 topEdge = markerTransform.forward;
-
-            Vector3 referenceNormal;
-            Vector3 referenceTop;
-            Vector3 upAxis;
-            Vector3 forwardRef;
-
-            if (mapRoot != null)
-            {
-                // In MapRoot local space
-                referenceNormal = mapRoot.InverseTransformDirection(outwardNormal);
-                referenceTop = mapRoot.InverseTransformDirection(topEdge);
-                upAxis = Vector3.up;
-                forwardRef = Vector3.forward;
-            }
-            else
-            {
-                // In World Space
-                referenceNormal = outwardNormal;
-                referenceTop = topEdge;
-                upAxis = Vector3.up;
-                forwardRef = Vector3.forward;
-            }
-
-            Vector3 projected = Vector3.ProjectOnPlane(referenceNormal, upAxis);
-            if (projected.sqrMagnitude < 0.01f)
-            {
-                // Marker lies flat (normal is nearly vertical)
-                isFlat = true;
-                Vector3 projectedTop = Vector3.ProjectOnPlane(referenceTop, upAxis);
-                if (projectedTop.sqrMagnitude < 0.001f)
-                {
-                    return 0f;
-                }
-                projected = projectedTop.normalized;
-            }
-            else
-            {
-                projected.Normalize();
-            }
-
-            return Vector3.SignedAngle(forwardRef, projected, upAxis);
-        }
-
-        /// <summary>
-        /// Validates QR anchors in the map. Logs warnings for any legacy (v0) anchors.
-        /// </summary>
-        public static bool ValidateMapAnchors(CampusMapData mapData, out int legacyCount)
-        {
-            legacyCount = 0;
-            if (mapData == null || mapData.nodes == null)
-                return true;
-
-            foreach (var node in mapData.nodes)
-            {
-                if (node.nodeType == NodeType.QRAnchor && node.anchorVersion < CURRENT_ANCHOR_VERSION)
-                {
-                    legacyCount++;
-                    Debug.LogWarning(
-                        $"<color=yellow>[CampusMapData] LEGACY QR ANCHOR DETECTED:</color> '{node.label}' ({node.id}, payload: '{node.qrPayload}') was recorded with legacy convention (v{node.anchorVersion}). " +
-                        $"It cannot be used for wall-normal relocalization until re-recorded with v{CURRENT_ANCHOR_VERSION}."
-                    );
-                }
-            }
-
-            return legacyCount == 0;
-        }
 
         /// <summary>
         /// Distance in meters between two nodes, measured horizontally on their MapRoot-local positions

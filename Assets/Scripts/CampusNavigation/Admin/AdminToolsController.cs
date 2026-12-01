@@ -13,14 +13,14 @@ using UnityEngine.UI;
 namespace CampusNavigation.Admin
 {
     /// <summary>
-    /// On-site Admin tools, opened from the Admin panel (PIN): QR Sign Check, X-ray View, Walk Test Log,
-    /// Fix Marker on Site and Arrow Height. Drawn with IMGUI as a card at the bottom of the screen while the
+    /// On-site Admin tools, opened from the Admin panel (PIN): X-ray View, Walk Test Log, Fix Marker on Site (GPS),
+    /// Arrow Height, Map Editor and Share Map Edits. Drawn with IMGUI as a card at the bottom of the screen while the
     /// camera stays visible; an invisible uGUI blocker under the card stops taps reaching the app UI behind it.
     /// Created on demand (no scene setup). All positions are MapRoot-local metres.
     /// </summary>
     public class AdminToolsController : MonoBehaviour
     {
-        public enum Tool { None, SignCheck, XRay, WalkLog, FixMarker, ArrowHeight, MapEdit, Align, Share }
+        public enum Tool { None, XRay, WalkLog, FixMarker, ArrowHeight, MapEdit, Share }
 
         public const string FixesFileName = "marker_fixes.json";
 
@@ -61,8 +61,6 @@ namespace CampusNavigation.Admin
         {
             if (instance == this) instance = null;
             StopWalkLog();
-            QRAnchorRelocalizer.MeasureOnly = false;
-            StopAlignScan();
             if (miniMap != null) Destroy(miniMap.gameObject);
             RestoreXRay();
             if (blockerCanvas != null) Destroy(blockerCanvas.gameObject);
@@ -94,13 +92,11 @@ namespace CampusNavigation.Admin
             CloseTool();
             FindRefs();
             ActiveTool = tool;
-            measurement = null;
             switch (tool)
             {
                 case Tool.XRay: SetXRay(true); break;
                 case Tool.FixMarker: fixNode = null; fixPage = 0; break;
                 case Tool.MapEdit: EnsureMapEditor().Open(); break;
-                case Tool.Align: StartAlignScan(); break;
             }
         }
 
@@ -122,8 +118,6 @@ namespace CampusNavigation.Admin
         /// <summary>Closes the open tool. A running walk log keeps recording (REC chip in the corner).</summary>
         public void CloseTool()
         {
-            UndoUnsavedTurn();
-            StopAlignScan();
             mismatchBuilding = null;
             pendingShare = null;
             if (xrayOn) SetXRay(false);
@@ -131,7 +125,6 @@ namespace CampusNavigation.Admin
             ActiveTool = Tool.None;
             fixNode = null;
             if (walkWriter == null) lastWalkSummary = null;
-            QRAnchorRelocalizer.MeasureOnly = false;
         }
 
         /// <summary>Closes everything, including a running walk log (Lock Admin).</summary>
@@ -152,22 +145,6 @@ namespace CampusNavigation.Admin
             if (walkWriter != null) UpdateWalkLog();
             if (ActiveTool == Tool.MapEdit) mapEditor?.Update();
 
-            // Measure-only while a tool measures signs against the aligned map. Before the map is aligned, scans in
-            // QR Sign Check and Fix Marker on Site align it the normal way (scan frame on screen).
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            bool aligned = scanner != null && scanner.IsRelocalized;
-            bool needMeasure = aligned && !alignScan // "Scan QR to align" moves the map: never measure-only
-                               && (ActiveTool == Tool.SignCheck
-                                   || (ActiveTool == Tool.FixMarker && fixNode != null && fixNode.nodeType == NodeType.QRAnchor));
-            if (ActiveTool != Tool.None && QRAnchorRelocalizer.MeasureOnly != needMeasure)
-                QRAnchorRelocalizer.MeasureOnly = needMeasure;
-
-            if (needMeasure && scanner != null
-                && scanner.TryGetStableMeasurement(null, out string marker, out Vector3 pos, out float heading))
-            {
-                measurement = new Measurement { marker = marker, worldPos = pos, worldHeading = heading, time = Time.time };
-            }
-
             if (xrayOn) UpdateXRayDots();
             UpdateMiniMap();
             UpdateBlocker();
@@ -175,30 +152,7 @@ namespace CampusNavigation.Admin
 
         // ------------------------------------------------------------------ shared helpers
 
-        private struct Measurement
-        {
-            public string marker;
-            public Vector3 worldPos;
-            public float worldHeading;
-            public float time;
-        }
-
-        private Measurement? measurement;
-
         private static CampusMapData Map => MapDataManager.Instance != null ? MapDataManager.Instance.CurrentMap : null;
-
-        private static CampusNode FindSign(string imageName)
-        {
-            CampusMapData map = Map;
-            if (map?.nodes == null || string.IsNullOrEmpty(imageName)) return null;
-            return map.nodes.Find(n => n.nodeType == NodeType.QRAnchor && n.qrPayload == imageName);
-        }
-
-        private static string NodeLabel(string id)
-        {
-            CampusNode n = Map?.nodes?.Find(x => x.id == id);
-            return n != null ? n.label : id;
-        }
 
         private Vector3 UserLocal()
         {
@@ -222,81 +176,6 @@ namespace CampusNavigation.Admin
         {
             statusLine = text;
             statusUntil = Time.time + seconds;
-        }
-
-        // ------------------------------------------------------------------ 0. Scan QR to Align
-
-        private bool alignScan;
-        private Action<string> alignScanHandler;
-        private Action alignScanDone;
-
-        /// <summary>
-        /// True while an Admin tool is scanning a QR sign to align the map ("Scan QR to Align", the X-ray View's
-        /// Scan QR button, the Map Editor's Scan QR). The scan counts as deliberate, like the visitors' scan screen:
-        /// it replaces the current alignment instead of being checked against it.
-        /// </summary>
-        public static bool AlignScanActive => instance != null && instance.alignScan;
-
-        /// <summary>Starts scanning to align the map (scan frame on screen). onAligned runs once the map is aligned.</summary>
-        internal void StartAlignScan(Action onAligned = null)
-        {
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            if (scanner == null) { Status("The QR scanner isn't ready yet."); return; }
-            StopAlignScan();
-            alignScan = true;
-            alignScanDone = onAligned;
-            measurement = null;
-            QRAnchorRelocalizer.MeasureOnly = false;
-            scanner.ClearScanCooldowns(); // the sign you just used can be scanned again straight away
-            alignScanHandler = id =>
-            {
-                Action done = alignScanDone;
-                StopAlignScan();
-                Status($"Map aligned with: {NodeLabel(id)}", 5f);
-                done?.Invoke();
-            };
-            scanner.OnRelocalizedToAnchor += alignScanHandler;
-        }
-
-        internal void StopAlignScan()
-        {
-            if (alignScanHandler != null && QRAnchorRelocalizer.Instance != null)
-                QRAnchorRelocalizer.Instance.OnRelocalizedToAnchor -= alignScanHandler;
-            alignScanHandler = null;
-            alignScanDone = null;
-            alignScan = false;
-        }
-
-        /// <summary>Scan button and hints for a tool card (X-ray View).</summary>
-        private void AlignScanControls()
-        {
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            if (alignScan)
-            {
-                Hint(scanner != null && scanner.IsSignInView ? scanner.ScanHint : "Fit any QR sign inside the frame and hold still.");
-                if (Button("Cancel scan")) StopAlignScan();
-            }
-            else if (Button("Scan QR to align", scanner == null || !scanner.IsRelocalized))
-                StartAlignScan();
-        }
-
-        private void DrawAlign()
-        {
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            if (scanner == null) { Text("The QR scanner isn't ready yet."); return; }
-            if (alignScan)
-            {
-                Text("Fit any QR sign inside the frame and hold still. The map lines up with it.");
-                Hint(scanner.IsSignInView ? scanner.ScanHint : "Point the camera at a QR sign.");
-                if (Button("Cancel scan")) StopAlignScan();
-                return;
-            }
-            Text(scanner.IsRelocalized
-                ? $"Map aligned with: <b>{NodeLabel(scanner.ActiveAnchorId)}</b>"
-                : "The map is not aligned yet.");
-            if (scanner.IsRelocalized && NavigationSessionManager.Instance != null)
-                Hint($"Walked {NavigationSessionManager.Instance.DistanceSinceScan:0} m since that scan.");
-            if (Button(scanner.IsRelocalized ? "Scan again" : "Scan QR", true)) StartAlignScan();
         }
 
         // ------------------------------------------------------------------ Mini map (heading-up, top right)
@@ -329,10 +208,10 @@ namespace CampusNavigation.Admin
 
         private bool MiniMapShown => MiniMapOn && ActiveTool != Tool.None && ActiveTool != Tool.MapEdit;
 
-        /// <summary>Top right, under the app's Admin button (GUI units). Small while scanning, so the frame stays clear.</summary>
+        /// <summary>Top right, under the app's Admin button (GUI units).</summary>
         private Rect MiniMapRectGui(float sw, float safeTop)
         {
-            float size = miniMapBig && !alignScan ? 600f : 320f;
+            float size = miniMapBig ? 600f : 320f;
             return new Rect(sw - 24f - size, safeTop + 140f, size, size);
         }
 
@@ -349,7 +228,7 @@ namespace CampusNavigation.Admin
             miniMap.Show(new Rect(g.x * s, Screen.height - g.yMax * s, g.width * s, g.height * s));
         }
 
-        /// <summary>Size button, the "scan first" note, and taps on a building (opens the mismatch prompt).</summary>
+        /// <summary>Size button, the "finding your position" note, and taps on a building (opens the mismatch prompt).</summary>
         private void DrawMiniMapControls(float sw, float safeTop, float s)
         {
             if (!MiniMapShown || miniMap == null) return;
@@ -357,10 +236,10 @@ namespace CampusNavigation.Admin
             if (miniMapLabelStyle == null)
                 miniMapLabelStyle = new GUIStyle(hintStyle) { alignment = TextAnchor.MiddleCenter, wordWrap = true };
             if (!miniMap.Ready)
-                GUI.Label(new Rect(r.x + 16f, r.y + 16f, r.width - 32f, r.height - 32f), "Scan a QR code to show the map", miniMapLabelStyle);
+                GUI.Label(new Rect(r.x + 16f, r.y + 16f, r.width - 32f, r.height - 32f), "Finding your position… walk a few steps and look around", miniMapLabelStyle);
 
             Rect sizeButton = new Rect(r.xMax - 84f, r.yMax - 84f, 72f, 72f);
-            if (!alignScan && GUI.Button(sizeButton, miniMapBig ? "-" : "+", smallButtonStyle)) miniMapBig = !miniMapBig;
+            if (GUI.Button(sizeButton, miniMapBig ? "-" : "+", smallButtonStyle)) miniMapBig = !miniMapBig;
 
             Event e = Event.current;
             if (e.type == EventType.MouseUp && r.Contains(e.mousePosition) && !sizeButton.Contains(e.mousePosition))
@@ -406,19 +285,18 @@ namespace CampusNavigation.Admin
 
         private void SaveMismatch(MapShapeState b, string name, float distance, bool inside)
         {
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
+            GeoMapAligner geo = GeoMapAligner.Instance;
             Vector3 me = UserLocal();
-            float walked = NavigationSessionManager.Instance != null ? NavigationSessionManager.Instance.DistanceSinceScan : 0f;
             string line = string.Join(",", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv), Csv(name),
                 Csv(string.IsNullOrEmpty(b.osmId) ? "" : b.osmType + "/" + b.osmId),
-                Csv(scanner != null && scanner.IsRelocalized ? NodeLabel(scanner.ActiveAnchorId) : ""),
-                F(me.x), F(me.z), F(distance), inside ? "yes" : "no", Csv(mismatchNote), F(walked, "F0"));
+                geo != null && geo.HorizontalAccuracy > 0f ? F(geo.HorizontalAccuracy, "F1") : "",
+                F(me.x), F(me.z), F(distance), inside ? "yes" : "no", Csv(mismatchNote));
             string path = Path.Combine(Folder("admin"), MismatchFileName);
             try
             {
                 bool isNew = !File.Exists(path);
                 File.AppendAllText(path, (isNew
-                    ? "time,building,osm_id,aligned_with,your_x,your_z,distance_to_wall_m,inside_on_map,note,walked_since_scan_m\n"
+                    ? "time,building,osm_id,gps_accuracy_m,your_x,your_z,distance_to_wall_m,inside_on_map,note\n"
                     : "") + line + "\n");
             }
             catch (Exception ex)
@@ -484,69 +362,6 @@ namespace CampusNavigation.Admin
             else Status(error, 8f);
         }
 
-        // ------------------------------------------------------------------ 1. QR Sign Check
-
-        private void DrawSignCheck()
-        {
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            if (scanner == null || !scanner.IsRelocalized)
-            {
-                Text("First align the map: fit any QR sign in the frame and hold still. Then point at another sign to check it.");
-                if (scanner != null && scanner.IsSignInView) Hint(scanner.ScanHint);
-                return;
-            }
-
-            Text($"Map aligned with: <b>{NodeLabel(scanner.ActiveAnchorId)}</b>");
-            Hint(scanner.IsSignInView ? scanner.ScanHint : "Point the camera at a QR sign and hold still.");
-
-            if (!measurement.HasValue) return;
-            Measurement m = measurement.Value;
-            CampusNode node = FindSign(m.marker);
-            if (node == null)
-            {
-                Text($"<color=#FF9F0A>'{m.marker}' is not a sign in the map.</color> Export the markers again in the Editor.");
-                return;
-            }
-
-            CompareSign(node, m, out float horiz, out float height, out float yaw);
-            string color = horiz < 0.5f && Mathf.Abs(yaw) < 5f ? "#34C759" : horiz < 1.5f && Mathf.Abs(yaw) < 10f ? "#FFD60A" : "#FF453A";
-            string verdict = color == "#34C759" ? "Good" : color == "#FFD60A" ? "OK" : "Off";
-            Text($"<b>{node.label}</b>  <color={color}><b>{verdict}</b></color>\n" +
-                 $"Off by <b>{F(horiz)} m</b> sideways, <b>{F(height)} m</b> in height, <b>{F(yaw, "F1")}°</b> turn.");
-            if (node.id == scanner.ActiveAnchorId)
-                Hint("This is the sign the map was aligned with, so it always looks right. Check a different sign.");
-
-            GUILayout.BeginHorizontal();
-            if (Button("Realign to this sign", true))
-            {
-                scanner.ApplyMeasuredAlignment(m.worldPos, m.worldHeading, node);
-                measurement = null;
-                Status($"Map realigned to {node.label}.");
-            }
-            if (Button("Save to log"))
-            {
-                string line = string.Join(",", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv), Csv(node.label), node.id,
-                    Csv(NodeLabel(scanner.ActiveAnchorId)), F(horiz), F(height), F(yaw, "F1"), verdict);
-                string path = Path.Combine(Folder("admin"), "sign_checks.csv");
-                bool isNew = !File.Exists(path);
-                File.AppendAllText(path, (isNew ? "time,sign,sign_id,aligned_with,sideways_m,height_m,turn_deg,verdict\n" : "") + line + "\n");
-                WalkNote($"Sign check {node.label}: {F(horiz)} m, {F(yaw, "F1")} deg");
-                Status("Saved to " + path, 6f);
-            }
-            GUILayout.EndHorizontal();
-        }
-
-        /// <summary>Measured sign vs where the aligned map expects it (sideways and height in m, turn in degrees).</summary>
-        private void CompareSign(CampusNode node, Measurement m, out float horiz, out float height, out float yaw)
-        {
-            Vector3 expected = mapRoot.TransformPoint(node.localPosition);
-            Vector3 d = m.worldPos - expected;
-            horiz = new Vector2(d.x, d.z).magnitude;
-            height = d.y;
-            float expectedHeading = mapRoot.eulerAngles.y + node.qrFacingEuler.y;
-            yaw = Mathf.DeltaAngle(expectedHeading, m.worldHeading);
-        }
-
         // ------------------------------------------------------------------ 2. X-ray View
 
         private struct SavedRenderer
@@ -559,7 +374,7 @@ namespace CampusNavigation.Admin
         private readonly List<SavedRenderer> xraySaved = new List<SavedRenderer>();
         private readonly List<GameObject> xrayDots = new List<GameObject>();
         private readonly List<CampusNode> xrayDotNodes = new List<CampusNode>();
-        private Material xrayBuildingMat, xrayPathMat, xrayBlockedMat, xrayGroundMat, entranceDotMaterial, signDotMaterial;
+        private Material xrayBuildingMat, xrayPathMat, xrayBlockedMat, xrayGroundMat, entranceDotMaterial;
         private float xrayAlpha = 0.35f;
         private bool xrayShowDots = true;
         private bool xrayShowGround;
@@ -673,32 +488,30 @@ namespace CampusNavigation.Admin
             CampusMapData map = Map;
             if (map?.nodes == null) return;
             if (entranceDotMaterial == null) entranceDotMaterial = new Material(shader) { color = new Color(0.2f, 0.9f, 0.3f, 0.9f) };
-            if (signDotMaterial == null) signDotMaterial = new Material(shader) { color = new Color(0.2f, 0.5f, 1f, 0.9f) };
             foreach (CampusNode n in map.nodes)
             {
-                bool sign = n.nodeType == NodeType.QRAnchor;
-                if (!sign && n.nodeType != NodeType.Destination) continue;
+                if (n.nodeType != NodeType.Destination) continue;
                 GameObject dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 Destroy(dot.GetComponent<Collider>());
                 dot.name = "X-ray dot " + n.id;
                 dot.transform.SetParent(mapRoot, false);
                 dot.transform.localPosition = DotPosition(n);
                 dot.transform.localScale = Vector3.one * 0.3f;
-                dot.GetComponent<Renderer>().sharedMaterial = sign ? signDotMaterial : entranceDotMaterial;
+                dot.GetComponent<Renderer>().sharedMaterial = entranceDotMaterial;
                 xrayDots.Add(dot);
                 xrayDotNodes.Add(n);
                 xrayLabels.Add(new XRayLabel
                 {
-                    text = sign ? n.label : n.label + " (entrance)",
+                    text = n.label + " (entrance)",
                     node = n,
-                    color = sign ? new Color(0.45f, 0.7f, 1f) : new Color(0.45f, 1f, 0.5f),
+                    color = new Color(0.45f, 1f, 0.5f),
                 });
             }
         }
 
         private static Vector3 DotPosition(CampusNode n)
         {
-            return n.nodeType == NodeType.QRAnchor ? n.localPosition : n.localPosition + Vector3.up * 0.3f;
+            return n.localPosition + Vector3.up * 0.3f;
         }
 
         /// <summary>Keeps every dot on its node, so dots follow Fix Marker changes (Adjust, Save, Cancel) at once.</summary>
@@ -801,14 +614,12 @@ namespace CampusNavigation.Admin
         {
             Text("The 3D model is shown see-through over the camera. Check that it lines up with the real campus. " +
                  "<color=#FF8C1A>Orange</color> = buildings, <color=#33F259>green</color> = walkways and paved areas, " +
-                 "<color=#FF33D9>pink</color> = blocked areas, green dots = entrances, blue dots = QR signs.");
-            if (!alignScan && (QRAnchorRelocalizer.Instance == null || !QRAnchorRelocalizer.Instance.IsRelocalized))
-                Hint("The map is not aligned yet: scan a QR sign first, or the model is in the wrong place.");
-            AlignScanControls();
+                 "<color=#FF33D9>pink</color> = blocked areas, green dots = entrances.");
+            GeoHint();
 
             XRayAlphaSlider();
 
-            if (Button(xrayShowDots ? "Hide entrance and sign dots" : "Show entrance and sign dots"))
+            if (Button(xrayShowDots ? "Hide entrance dots" : "Show entrance dots"))
             {
                 xrayShowDots = !xrayShowDots;
                 SetXRay(true);
@@ -828,7 +639,7 @@ namespace CampusNavigation.Admin
         private int walkRows;
         private float walkStart;
         private float nextWalkSample;
-        private Action<string> relocalizedHandler;
+        private Action alignedHandler;
         private Action<CampusNode> navStartedHandler;
         private Action arrivedHandler;
         private Action<string> navFailedHandler;
@@ -841,7 +652,7 @@ namespace CampusNavigation.Admin
         private float walkDistance;
         private Vector3 lastWalkPos;
         private bool hasLastWalkPos;
-        private int routeSamples, within3Samples, walkScans, walkTrackingLosses, walkNotes;
+        private int routeSamples, within3Samples, walkAligns, walkTrackingLosses, walkNotes;
         private float offRouteSum, offRouteMax;
         private string walkResult;
         private string walkDestination;
@@ -864,19 +675,20 @@ namespace CampusNavigation.Admin
                 Status("Could not start the log: " + ex.Message);
                 return;
             }
-            walkWriter.WriteLine("time_s,clock,row,note,x,z,y,relocalized,aligned_with,navigating,destination,remaining_m,off_route_m,arrow_height_m,ar_floor");
+            walkWriter.WriteLine("time_s,clock,row,note,x,z,y,aligned,gps_accuracy_m,navigating,destination,remaining_m,off_route_m,arrow_height_m,ar_floor");
             walkRows = 0;
             walkStart = Time.time;
             nextWalkSample = 0f;
             ResetWalkSummary();
 
-            if (QRAnchorRelocalizer.Instance != null)
+            GeoMapAligner geo = GeoMapAligner.Instance;
+            if (geo != null)
             {
-                relocalizedHandler = id =>
+                alignedHandler = () =>
                 {
-                    walkScans++;
-                    hasLastWalkPos = false; // the map moves on a scan: don't count that jump as walking
-                    WalkRow("EVENT", "Map aligned with " + NodeLabel(id));
+                    walkAligns++;
+                    hasLastWalkPos = false; // the map moves when it aligns: don't count that jump as walking
+                    WalkRow("EVENT", $"Map aligned (GPS/VPS ±{F(geo.HorizontalAccuracy, "F1")} m)");
                 };
                 sessionResetHandler = () =>
                 {
@@ -884,8 +696,8 @@ namespace CampusNavigation.Admin
                     hasLastWalkPos = false;
                     WalkRow("EVENT", "AR tracking reset (tracking lost or app resumed)");
                 };
-                QRAnchorRelocalizer.Instance.OnRelocalizedToAnchor += relocalizedHandler;
-                QRAnchorRelocalizer.Instance.OnSessionReset += sessionResetHandler;
+                geo.OnAligned += alignedHandler;
+                geo.OnSessionReset += sessionResetHandler;
             }
             NavigationSessionManager nav = NavigationSessionManager.Instance;
             if (nav != null)
@@ -923,11 +735,11 @@ namespace CampusNavigation.Admin
             if (walkWriter == null) return;
             WriteWalkSummary();
             WalkRow("EVENT", "Log stopped");
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            if (scanner != null)
+            GeoMapAligner geo = GeoMapAligner.Instance;
+            if (geo != null)
             {
-                if (relocalizedHandler != null) scanner.OnRelocalizedToAnchor -= relocalizedHandler;
-                if (sessionResetHandler != null) scanner.OnSessionReset -= sessionResetHandler;
+                if (alignedHandler != null) geo.OnAligned -= alignedHandler;
+                if (sessionResetHandler != null) geo.OnSessionReset -= sessionResetHandler;
             }
             NavigationSessionManager nav = NavigationSessionManager.Instance;
             if (nav != null)
@@ -938,7 +750,7 @@ namespace CampusNavigation.Admin
                 if (navEndedHandler != null) nav.OnNavigationEnded -= navEndedHandler;
                 if (navInterruptedHandler != null) nav.OnNavigationInterrupted -= navInterruptedHandler;
             }
-            relocalizedHandler = null; navStartedHandler = null; arrivedHandler = null; navFailedHandler = null;
+            alignedHandler = null; navStartedHandler = null; arrivedHandler = null; navFailedHandler = null;
             navEndedHandler = null; navInterruptedHandler = null; sessionResetHandler = null;
             try { walkWriter.Flush(); walkWriter.Dispose(); } catch (Exception) { /* file already closed */ }
             walkWriter = null;
@@ -948,7 +760,7 @@ namespace CampusNavigation.Admin
         private void ResetWalkSummary()
         {
             walkDistance = 0f; hasLastWalkPos = false;
-            routeSamples = 0; within3Samples = 0; walkScans = 0; walkTrackingLosses = 0; walkNotes = 0;
+            routeSamples = 0; within3Samples = 0; walkAligns = 0; walkTrackingLosses = 0; walkNotes = 0;
             offRouteSum = 0f; offRouteMax = 0f;
             walkResult = null; walkDestination = null; lastWalkSummary = null;
         }
@@ -998,7 +810,7 @@ namespace CampusNavigation.Admin
             lastWalkSummary = $"Result: {result}{dest}\n" +
                               $"Time {TimeSpan.FromSeconds(seconds):mm\\:ss}  ·  walked {F(walkDistance, "F0")} m\n" +
                               route + "\n" +
-                              $"Scans {walkScans}  ·  tracking resets {walkTrackingLosses}  ·  notes {walkNotes}";
+                              $"Alignments {walkAligns}  ·  tracking resets {walkTrackingLosses}  ·  notes {walkNotes}";
             WalkRow("EVENT", "Summary: " + lastWalkSummary.Replace("\n", " | "));
 
             try
@@ -1010,9 +822,9 @@ namespace CampusNavigation.Admin
                     Csv(walkDestination ?? ""), F(seconds, "F0"), F(walkDistance, "F1"), routeSamples.ToString(Inv),
                     routeSamples > 0 ? F(avg) : "", routeSamples > 0 ? F(offRouteMax) : "",
                     routeSamples > 0 ? F(within, "F1") : "",
-                    walkScans.ToString(Inv), walkTrackingLosses.ToString(Inv), walkNotes.ToString(Inv));
+                    walkAligns.ToString(Inv), walkTrackingLosses.ToString(Inv), walkNotes.ToString(Inv));
                 File.AppendAllText(path, (isNew
-                    ? "time,log_file,result,destination,duration_s,walked_m,route_samples,avg_off_route_m,max_off_route_m,within_3m_pct,scans,tracking_resets,notes\n"
+                    ? "time,log_file,result,destination,duration_s,walked_m,route_samples,avg_off_route_m,max_off_route_m,within_3m_pct,alignments,tracking_resets,notes\n"
                     : "") + line + "\n");
             }
             catch (Exception ex)
@@ -1042,15 +854,15 @@ namespace CampusNavigation.Admin
             if (walkWriter == null) return;
             FindRefs();
             Vector3 p = mapRoot != null && cam != null ? UserLocal() : Vector3.zero;
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
+            GeoMapAligner geo = GeoMapAligner.Instance;
             NavigationSessionManager nav = NavigationSessionManager.Instance;
             ArrowHeightProvider height = ArrowHeightProvider.Instance;
             bool navigating = nav != null && nav.IsNavigating;
             string line = string.Join(",",
                 F(Time.time - walkStart, "F1"), DateTime.Now.ToString("HH:mm:ss", Inv), row, Csv(note),
                 F(p.x), F(p.z), F(p.y),
-                scanner != null && scanner.IsRelocalized ? "1" : "0",
-                Csv(scanner != null ? scanner.ActiveAnchorId : ""),
+                geo != null && geo.IsAligned ? "1" : "0",
+                geo != null && geo.HorizontalAccuracy > 0f ? F(geo.HorizontalAccuracy, "F1") : "",
                 navigating ? "1" : "0",
                 Csv(navigating && nav.CurrentDestination != null ? nav.CurrentDestination.label : ""),
                 navigating ? F(nav.RemainingDistance, "F1") : "",
@@ -1115,58 +927,61 @@ namespace CampusNavigation.Admin
             }
         }
 
-        // ------------------------------------------------------------------ 4. Fix Marker on Site
+        // ------------------------------------------------------------------ 4. Fix Marker on Site (GPS)
 
         private CampusNode fixNode;
         private int fixPage;
         private const int FixPerPage = 5;
+        private const float FixGoodAccuracy = 3f;   // green: good enough to save
+        private const float FixMaxAccuracy = 8f;    // above this "Set here" is off: the fix would be worse than the map
 
         [Serializable]
         private class MarkerFix
         {
             public string nodeId;
             public string label;
-            public string kind;            // "Entrance" or "QRSign"
-            public Vector3 localPosition;  // MapRoot-local metres
-            public float heading;          // QR sign: outward normal yaw in MapRoot space (degrees)
+            public string kind;            // "Entrance"
+            public Vector3 localPosition;  // MapRoot-local metres (x = east, z = north)
+            public double latitude;        // where the phone was (GPS/VPS), 0 = not set
+            public double longitude;
+            public float horizontalAccuracy = -1f; // metres, -1 = unknown
             public string time;
         }
 
         [Serializable]
         private class MarkerFixFile
         {
-            public int version = 1;
+            public int version = 2;
             public List<MarkerFix> fixes = new List<MarkerFix>();
+        }
+
+        /// <summary>One line on where the phone is (GPS/VPS accuracy and whether the map is aligned).</summary>
+        private void GeoHint()
+        {
+            GeoMapAligner geo = GeoMapAligner.Instance;
+            if (geo == null) { Hint("<color=#FF9F0A>No Geo Map Aligner in the scene.</color>"); return; }
+            if (!geo.HasPosition) { Hint("Finding your position… walk a few steps and look around."); return; }
+            string acc = geo.HorizontalAccuracy > 0f ? $"±{F(geo.HorizontalAccuracy, "F1")} m" : "accuracy unknown";
+            Hint((geo.IsAligned ? "<color=#34C759>Map aligned</color>" : "<color=#FF9F0A>Map not aligned yet</color>") +
+                 $" · position {acc}" + (geo.IsWeakSignal ? " · <color=#FF9F0A>weak signal</color>" : ""));
         }
 
         private void DrawFixMarker()
         {
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
             XRayControls();
-            if (scanner == null || !scanner.IsRelocalized)
-            {
-                Text("First align the map: fit a QR sign in the frame and hold still.");
-                if (scanner != null && scanner.IsSignInView) Hint(scanner.ScanHint);
-                return;
-            }
             CampusMapData map = Map;
             if (map?.nodes == null) { Text("No map loaded."); return; }
 
             if (fixNode == null)
             {
-                List<CampusNode> items = map.nodes.FindAll(n => n.nodeType == NodeType.Destination || n.nodeType == NodeType.QRAnchor);
-                Text("Pick the entrance or sign to fix:");
+                List<CampusNode> items = map.nodes.FindAll(n => n.nodeType == NodeType.Destination);
+                Text("Pick the entrance to fix:");
                 int pages = Mathf.Max(1, (items.Count + FixPerPage - 1) / FixPerPage);
                 fixPage = Mathf.Clamp(fixPage, 0, pages - 1);
                 for (int i = fixPage * FixPerPage; i < Mathf.Min(items.Count, (fixPage + 1) * FixPerPage); i++)
                 {
                     CampusNode n = items[i];
-                    string kind = n.nodeType == NodeType.QRAnchor ? "Sign" : "Entrance";
-                    if (Button($"{kind}: {n.label}"))
-                    {
-                        fixNode = n;
-                        measurement = null;
-                    }
+                    if (Button(n.label)) fixNode = n;
                 }
                 if (pages > 1)
                 {
@@ -1179,190 +994,52 @@ namespace CampusNavigation.Admin
                 return;
             }
 
-            if (fixNode.nodeType == NodeType.Destination) DrawFixEntrance();
-            else DrawFixSign(scanner);
-
-            if (Button("Pick another")) { UndoUnsavedTurn(); fixNode = null; measurement = null; QRAnchorRelocalizer.MeasureOnly = false; }
+            DrawFixEntrance();
+            if (Button("Pick another")) fixNode = null;
         }
 
+        /// <summary>
+        /// Stand at the real door and tap Set here: the entrance moves to the phone's GPS/VPS position, converted to
+        /// MapRoot-local metres with the map's origin (GeoMapAligner.TryLatLonToLocal). It does not depend on how well
+        /// the map is aligned right now, only on the position accuracy, so wait for a small ± before saving.
+        /// </summary>
         private void DrawFixEntrance()
         {
-            Vector3 user = UserLocal();
-            float dist = new Vector2(user.x - fixNode.localPosition.x, user.z - fixNode.localPosition.z).magnitude;
-            Text($"<b>Entrance: {fixNode.label}</b>\nStand right in front of the real door (about half a metre out), then tap Set here.\n" +
-                 $"You are {F(dist, "F1")} m from where the map has it now.");
-            if (Button("Set here", true))
+            GeoMapAligner geo = GeoMapAligner.Instance;
+            Text($"<b>Entrance: {fixNode.label}</b>\nStand right in front of the real door (about half a metre out), " +
+                 "hold still for a few seconds, then tap Set here.");
+            GeoHint();
+            if (geo == null || !geo.HasPosition) return;
+
+            float acc = geo.HorizontalAccuracy;
+            bool known = acc > 0f;
+            bool hereOk = GeoMapAligner.TryLatLonToLocal(geo.Latitude, geo.Longitude, out Vector3 here);
+            if (!hereOk) { Text("<color=#FF453A>The map has no GPS origin (campus_map.json), so GPS can't be placed on it.</color>"); return; }
+
+            float dist = new Vector2(here.x - fixNode.localPosition.x, here.z - fixNode.localPosition.z).magnitude;
+            string color = known && acc <= FixGoodAccuracy ? "#34C759" : known && acc <= FixMaxAccuracy ? "#FFD60A" : "#FF453A";
+            Text($"Your position: <color={color}><b>{(known ? "±" + F(acc, "F1") + " m" : "accuracy unknown")}</b></color> · " +
+                 $"the map has this entrance <b>{F(dist, "F1")} m</b> from you.");
+            bool allowed = known && acc <= FixMaxAccuracy;
+            if (!allowed) Hint($"Wait until the position is better than ±{F(FixMaxAccuracy, "F0")} m (walk a few steps, look around).");
+            else if (acc > FixGoodAccuracy) Hint($"Usable, but better than ±{F(FixGoodAccuracy, "F0")} m is best: wait a few seconds if you can.");
+
+            if (Button("Set here", allowed) && allowed)
             {
                 Vector3 old = fixNode.localPosition;
-                fixNode.localPosition = new Vector3(user.x, 0f, user.z);
-                SaveFix(fixNode, "Entrance", old);
+                fixNode.localPosition = new Vector3(here.x, 0f, here.z);
+                fixNode.latitude = geo.Latitude;
+                fixNode.longitude = geo.Longitude;
+                fixNode.horizontalAccuracy = acc;
+                SaveFix(fixNode, old);
             }
-        }
-
-        private void DrawFixSign(QRAnchorRelocalizer scanner)
-        {
-            if (scanner.ActiveAnchorId == fixNode.id)
-            {
-                DrawTurnSign();
-                return;
-            }
-            Text($"<b>Sign: {fixNode.label}</b> ({fixNode.qrPayload})\nPoint the camera at this sign and hold still.");
-            Hint($"Aligned with: {NodeLabel(scanner.ActiveAnchorId)}. " + (scanner.IsSignInView ? scanner.ScanHint : ""));
-
-            if (!measurement.HasValue || measurement.Value.marker != fixNode.qrPayload) return;
-            Measurement m = measurement.Value;
-            CompareSign(fixNode, m, out float horiz, out float height, out float yaw);
-            Text($"Measured: the map has it <b>{F(horiz)} m</b> sideways, <b>{F(height)} m</b> in height and <b>{F(yaw, "F1")}°</b> off.");
-            if (Button("Save measured position", true))
-            {
-                Vector3 old = fixNode.localPosition;
-                fixNode.localPosition = mapRoot.InverseTransformPoint(m.worldPos);
-                fixNode.qrFacingEuler = new Vector3(0f, Mathf.DeltaAngle(mapRoot.eulerAngles.y, m.worldHeading), 0f);
-                fixNode.anchorVersion = CampusMapData.CURRENT_ANCHOR_VERSION;
-                measurement = null;
-                SaveFix(fixNode, "QRSign", old);
-            }
-        }
-
-        // Adjust sign: the sign the map is aligned with is turned / shifted in small steps; the map moves with it
-        private CampusNode turnNode;
-        private bool adjustChanged;
-        private float turnTotal;
-        private Vector3 shiftTotal;             // map shift in world metres (x/z sideways, y height), for the display
-        private float shiftStep = 0.05f;
-        // Snapshot when adjusting started (or after the last Save), for Cancel
-        private Vector3 snapNodePos, snapNodeFacing, snapRootPos;
-        private Quaternion snapRootRot;
-
-        /// <summary>
-        /// The map is aligned with this sign: turn and shift the map in small steps until the X-ray model and the
-        /// arrows line up with the real place. Each step changes the sign's saved position / facing the opposite
-        /// way (the real sign doesn't move, so the map moving means the sign's place in the model changes).
-        /// Save keeps it (phone + marker_fixes.json); Cancel puts everything back.
-        /// </summary>
-        private void DrawTurnSign()
-        {
-            if (turnNode != fixNode) BeginAdjust(fixNode);
-            Text($"<b>Adjust sign: {fixNode.label}</b> ({fixNode.qrPayload})\n" +
-                 "The map is aligned with this sign. Turn X-ray on (and/or start a navigation) and move the map until the " +
-                 "model and arrows line up with the real buildings and walkway, then Save.");
-            Text($"Turned <b>{(turnTotal >= 0f ? "+" : "")}{F(turnTotal, "F0")}°</b> · shifted <b>{F(new Vector2(shiftTotal.x, shiftTotal.z).magnitude * 100f, "F0")} cm</b>" +
-                 $" · height <b>{(shiftTotal.y >= 0f ? "+" : "")}{F(shiftTotal.y * 100f, "F0")} cm</b>");
-
-            Label("Turn the map:", 1f);
-            GUILayout.BeginHorizontal();
-            if (Button("Left 5°")) TurnSign(-5f);
-            if (Button("Left 1°")) TurnSign(-1f);
-            if (Button("Right 1°")) TurnSign(1f);
-            if (Button("Right 5°")) TurnSign(5f);
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            Label("Move the map:", 0.55f);
-            if (Button(shiftStep < 0.1f ? "Step: 5 cm" : "Step: 20 cm")) shiftStep = shiftStep < 0.1f ? 0.2f : 0.05f;
-            GUILayout.EndHorizontal();
-            // Directions as you see them: away = in the direction you're facing
-            Vector3 fwd = cam != null ? Vector3.ProjectOnPlane(cam.forward, Vector3.up) : Vector3.forward;
-            if (fwd.sqrMagnitude < 0.0001f) fwd = Vector3.forward;
-            fwd.Normalize();
-            Vector3 right = Vector3.Cross(Vector3.up, fwd);
-            GUILayout.BeginHorizontal();
-            if (Button("◄ Left")) ShiftMap(-right * shiftStep);
-            if (Button("▲ Away")) ShiftMap(fwd * shiftStep);
-            if (Button("▼ Closer")) ShiftMap(-fwd * shiftStep);
-            if (Button("Right ►")) ShiftMap(right * shiftStep);
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            if (Button("Up")) ShiftMap(Vector3.up * shiftStep);
-            if (Button("Down")) ShiftMap(Vector3.down * shiftStep);
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            using (new GUIDisabled(!adjustChanged))
-            {
-                if (Button("Cancel")) { RestoreAdjustSnapshot(); Status("Changes undone."); }
-                if (Button("Save", true))
-                {
-                    SaveFix(fixNode, "QRSign", snapNodePos);
-                    Status($"{fixNode.label} saved (turned {F(turnTotal, "F0")}°, shifted " +
-                           $"{F(new Vector2(shiftTotal.x, shiftTotal.z).magnitude * 100f, "F0")} cm, height {F(shiftTotal.y * 100f, "F0")} cm).", 8f);
-                    BeginAdjust(fixNode); // the saved state is the new starting point
-                }
-            }
-            GUILayout.EndHorizontal();
-        }
-
-        private void BeginAdjust(CampusNode node)
-        {
-            turnNode = node;
-            adjustChanged = false;
-            turnTotal = 0f;
-            shiftTotal = Vector3.zero;
-            if (node == null || mapRoot == null) return;
-            snapNodePos = node.localPosition;
-            snapNodeFacing = node.qrFacingEuler;
-            snapRootPos = mapRoot.position;
-            snapRootRot = mapRoot.rotation;
-        }
-
-        private void RestoreAdjustSnapshot()
-        {
-            if (turnNode == null || mapRoot == null) return;
-            turnNode.localPosition = snapNodePos;
-            turnNode.qrFacingEuler = snapNodeFacing;
-            mapRoot.SetPositionAndRotation(snapRootPos, snapRootRot);
-            adjustChanged = false;
-            turnTotal = 0f;
-            shiftTotal = Vector3.zero;
-        }
-
-        /// <summary>Leaving Adjust sign without Save puts the map and the sign back.</summary>
-        private void UndoUnsavedTurn()
-        {
-            if (adjustChanged) RestoreAdjustSnapshot();
-            turnNode = null;
-            adjustChanged = false;
-            turnTotal = 0f;
-            shiftTotal = Vector3.zero;
-        }
-
-        private void TurnSign(float degrees)
-        {
-            if (fixNode == null || mapRoot == null || Mathf.Approximately(degrees, 0f)) return;
-            // Turn the map around the (real) sign. Map +d (clockwise from above) = the sign's facing in the model -d.
-            Vector3 signWorld = mapRoot.TransformPoint(fixNode.localPosition);
-            mapRoot.RotateAround(signWorld, Vector3.up, degrees);
-            fixNode.qrFacingEuler = new Vector3(0f, Mathf.DeltaAngle(0f, fixNode.qrFacingEuler.y - degrees), 0f);
-            turnTotal += degrees;
-            adjustChanged = true;
-        }
-
-        /// <summary>
-        /// Moves the map by worldDelta; the sign's place in the model moves the opposite way, so the model sign stays
-        /// on the real sign (exactly what a new scan with the changed position would do).
-        /// </summary>
-        private void ShiftMap(Vector3 worldDelta)
-        {
-            if (fixNode == null || mapRoot == null) return;
-            Vector3 localDelta = mapRoot.InverseTransformVector(worldDelta);
-            mapRoot.position += worldDelta;
-            fixNode.localPosition -= localDelta;
-            shiftTotal += worldDelta;
-            adjustChanged = true;
-        }
-
-        private readonly struct GUIDisabled : IDisposable
-        {
-            private readonly bool was;
-            public GUIDisabled(bool disabled) { was = GUI.enabled; GUI.enabled = !disabled && was; }
-            public void Dispose() { GUI.enabled = was; }
         }
 
         /// <summary>Saves the changed node in the phone's map and in marker_fixes.json (for Import Marker Fixes in the Editor).</summary>
-        private void SaveFix(CampusNode node, string kind, Vector3 oldPosition)
+        private void SaveFix(CampusNode node, Vector3 oldPosition)
         {
             bool savedMap = MapDataManager.Instance != null && MapDataManager.Instance.SaveMapSilently(Map);
-            if (!WriteMarkerFix(node, kind, out string error))
+            if (!WriteMarkerFix(node, out string error))
             {
                 Status(error, 8f);
                 return;
@@ -1372,14 +1049,14 @@ namespace CampusNavigation.Admin
             WalkNote($"Fixed {node.label}: moved {F(moved)} m");
             Status($"{node.label} moved {F(moved)} m. " + (savedMap ? "Saved on this phone" : "Phone map NOT saved") +
                    $" and in {FixesFileName}. Import it in the Editor (Markers > Import Marker Fixes).", 10f);
-            Debug.Log($"[AdminTools] Fixed {node.id} ({kind}) -> {node.localPosition}, heading {node.qrFacingEuler.y:F1}. File: {Path.Combine(Application.persistentDataPath, FixesFileName)}");
+            Debug.Log($"[AdminTools] Fixed {node.id} -> {node.localPosition} (lat {node.latitude:F7}, lon {node.longitude:F7}, ±{node.horizontalAccuracy:F1} m). File: {Path.Combine(Application.persistentDataPath, FixesFileName)}");
         }
 
         /// <summary>
-        /// Adds (or replaces) one marker in marker_fixes.json, the file the Editor's Import Marker Fixes from Phone
-        /// reads. Used by Fix Marker on Site and the Map Editor. kind: "Entrance" or "QRSign".
+        /// Adds (or replaces) one entrance in marker_fixes.json, the file the Editor's Import Marker Fixes from Phone
+        /// reads. Used by Fix Marker on Site and the Map Editor.
         /// </summary>
-        internal static bool WriteMarkerFix(CampusNode node, string kind, out string error)
+        internal static bool WriteMarkerFix(CampusNode node, out string error)
         {
             error = null;
             string path = Path.Combine(Application.persistentDataPath, FixesFileName);
@@ -1393,9 +1070,11 @@ namespace CampusNavigation.Admin
                 {
                     nodeId = node.id,
                     label = node.label,
-                    kind = kind,
+                    kind = "Entrance",
                     localPosition = node.localPosition,
-                    heading = node.qrFacingEuler.y,
+                    latitude = node.latitude,
+                    longitude = node.longitude,
+                    horizontalAccuracy = node.horizontalAccuracy > 0f ? node.horizontalAccuracy : -1f,
                     time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", Inv),
                 });
                 File.WriteAllText(path, JsonUtility.ToJson(file, true));
@@ -1443,13 +1122,11 @@ namespace CampusNavigation.Admin
         {
             switch (t)
             {
-                case Tool.SignCheck: return "QR Sign Check";
                 case Tool.XRay: return "X-ray View";
                 case Tool.WalkLog: return "Walk Test Log";
                 case Tool.FixMarker: return "Fix Marker on Site";
                 case Tool.ArrowHeight: return "Arrow Height";
                 case Tool.MapEdit: return "Map Editor";
-                case Tool.Align: return "Scan QR to Align";
                 case Tool.Share: return "Share Map Edits";
                 default: return "";
             }
@@ -1486,13 +1163,6 @@ namespace CampusNavigation.Admin
                 GUI.matrix = old;
                 cardRectPx = new Rect(0f, 0f, Screen.width, Screen.height);
                 EnsureMapEditor().OnGUI();
-                if (alignScan)
-                {
-                    // The Map Editor's Scan QR: same frame, over the camera view
-                    GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(s, s, 1f));
-                    DrawScanFrame(sw, safeTop, Rect.zero, s);
-                    GUI.matrix = old;
-                }
                 return;
             }
 
@@ -1502,7 +1172,6 @@ namespace CampusNavigation.Admin
             if (lastCardHeight <= 0f) area = new Rect((sw - w) * 0.5f, sh - bottomInset - 16f - maxH, w, maxH);
             cardRectPx = Scale01(area, s);
             DrawXRayLabels(s);
-            if (ActiveTool == Tool.SignCheck || ActiveTool == Tool.FixMarker || alignScan) DrawScanFrame(sw, safeTop, area, s);
             DrawMiniMapControls(sw, safeTop, s);
             GUI.Box(area, GUIContent.none, cardStyle);
 
@@ -1532,12 +1201,10 @@ namespace CampusNavigation.Admin
             else if (mismatchBuilding != null) DrawMismatch();
             else switch (ActiveTool)
             {
-                case Tool.SignCheck: DrawSignCheck(); break;
                 case Tool.XRay: DrawXRay(); break;
                 case Tool.WalkLog: DrawWalkLog(); break;
                 case Tool.FixMarker: DrawFixMarker(); break;
                 case Tool.ArrowHeight: DrawArrowHeight(); break;
-                case Tool.Align: DrawAlign(); break;
                 case Tool.Share: DrawShare(); break;
             }
 
@@ -1558,108 +1225,6 @@ namespace CampusNavigation.Admin
         }
 
         private float lastCardHeight;
-
-        private static readonly Color FrameIdle = Color.white;
-        private static readonly Color FrameWarn = new Color32(0xFF, 0x9F, 0x0A, 0xFF);
-        private static readonly Color FrameGood = new Color32(0x34, 0xC7, 0x59, 0xFF);
-
-        /// <summary>
-        /// Scan frame for the Admin tools that measure signs (QR Sign Check, Fix Marker on Site), like the visitors'
-        /// scan screen: corner brackets in the space above the card, coloured white (no sign) / orange (adjust) /
-        /// green (good), and an angle meter under it. Its screen rectangle is handed to the scanner every frame, so
-        /// a sign only counts when it is fully inside the frame you see.
-        /// </summary>
-        private void DrawScanFrame(float sw, float safeTop, Rect card, float s)
-        {
-            QRAnchorRelocalizer scanner = QRAnchorRelocalizer.Instance;
-            if (scanner == null) return;
-
-            // The visitors' scan frame, same size and place (fallback if it's missing: 600 of 1080 wide, centred), so it
-            // doesn't jump when the card below grows or shrinks. The card is drawn on top if it ever reaches it.
-            Rect frame;
-            if (TryVisitorFrame(out Rect visitorPx))
-            {
-                // Exactly the visitors' frame (same size and place on every screen)
-                frame = new Rect(visitorPx.x / s, (Screen.height - visitorPx.yMax) / s, visitorPx.width / s, visitorPx.height / s);
-            }
-            else
-            {
-                float sh = Screen.height / s;
-                float size = sw * (600f / 1080f);
-                float y = Mathf.Max(safeTop + 200f, (sh - size) * 0.5f); // never under the top-right Admin button
-                frame = new Rect((sw - size) * 0.5f, y, size, size);
-            }
-
-            // Hand the frame to the scanner (screen pixels, bottom-left origin)
-            scanner.SetScanFrameScreenRect(new Rect(frame.x * s, Screen.height - frame.yMax * s, frame.width * s, frame.height * s));
-
-            Color c = !scanner.IsSignInView ? FrameIdle : scanner.IsScanQualityOk ? FrameGood : FrameWarn;
-            Color oldColor = GUI.color;
-            GUI.color = c;
-            const float len = 70f, thick = 10f;
-            Texture2D tex = Texture2D.whiteTexture;
-            // Top-left, top-right, bottom-left, bottom-right brackets
-            GUI.DrawTexture(new Rect(frame.x, frame.y, len, thick), tex);
-            GUI.DrawTexture(new Rect(frame.x, frame.y, thick, len), tex);
-            GUI.DrawTexture(new Rect(frame.xMax - len, frame.y, len, thick), tex);
-            GUI.DrawTexture(new Rect(frame.xMax - thick, frame.y, thick, len), tex);
-            GUI.DrawTexture(new Rect(frame.x, frame.yMax - thick, len, thick), tex);
-            GUI.DrawTexture(new Rect(frame.x, frame.yMax - len, thick, len), tex);
-            GUI.DrawTexture(new Rect(frame.xMax - len, frame.yMax - thick, len, thick), tex);
-            GUI.DrawTexture(new Rect(frame.xMax - thick, frame.yMax - len, thick, len), tex);
-
-            // Angle meter: dot on the side you stand on, green zone = straight enough
-            if (scanner.IsSignInView)
-            {
-                const float range = 45f, barW = 420f;
-                float barY = frame.yMax + 40f;
-                Rect bar = new Rect((sw - barW) * 0.5f, barY, barW, 10f);
-                GUI.color = new Color(1f, 1f, 1f, 0.45f);
-                GUI.DrawTexture(bar, tex);
-                float zoneW = barW * Mathf.Max(1f, scanner.ScanMaxAngle) / range;
-                GUI.color = new Color(FrameGood.r, FrameGood.g, FrameGood.b, 0.8f);
-                GUI.DrawTexture(new Rect(sw * 0.5f - zoneW * 0.5f, barY - 3f, zoneW, 16f), tex);
-                float x = Mathf.Clamp(scanner.ScanSideAngle / range, -1f, 1f) * barW * 0.5f;
-                GUI.color = scanner.ScanAngle <= scanner.ScanMaxAngle ? FrameGood : FrameWarn;
-                GUI.DrawTexture(new Rect(sw * 0.5f + x - 17f, barY - 12f, 34f, 34f), tex);
-            }
-            GUI.color = oldColor;
-        }
-
-        private RectTransform visitorFrame;
-        private readonly Vector3[] visitorCorners = new Vector3[4];
-
-        /// <summary>
-        /// The visitors' scan frame ("Scanner Frame" on the Scan Prompt Panel) in screen pixels, bottom-left origin.
-        /// It works while that panel is hidden: its layout stays, only the drawing stops.
-        /// </summary>
-        private bool TryVisitorFrame(out Rect screenRect)
-        {
-            screenRect = default;
-            if (visitorFrame == null)
-            {
-                foreach (RectTransform rt in Resources.FindObjectsOfTypeAll<RectTransform>())
-                    if (rt.name == "Scanner Frame" && rt.gameObject.scene.IsValid() && rt.parent != null && rt.parent.name == "Scan Prompt Panel")
-                    {
-                        visitorFrame = rt;
-                        break;
-                    }
-                if (visitorFrame == null) return false;
-            }
-            Canvas canvas = visitorFrame.GetComponentInParent<Canvas>(true);
-            if (canvas == null) return false;
-            Camera uiCamera = canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-            visitorFrame.GetWorldCorners(visitorCorners);
-            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
-            foreach (Vector3 wc in visitorCorners)
-            {
-                Vector2 sp = RectTransformUtility.WorldToScreenPoint(uiCamera, wc);
-                min = Vector2.Min(min, sp);
-                max = Vector2.Max(max, sp);
-            }
-            screenRect = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
-            return screenRect.width > 10f && screenRect.height > 10f;
-        }
 
         private void EndCard(Matrix4x4 old)
         {

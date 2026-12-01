@@ -15,7 +15,7 @@ namespace CampusNavigation.Admin
         public string from;          // phone model that made it
         public string createdAt;     // local time, yyyy-MM-dd HH:mm
         public string appVersion;    // Application.version of the app that made it
-        public string campusMap;     // persistentDataPath/campus_map.json (recorded signs, moved markers), "" = none
+        public string campusMap;     // persistentDataPath/campus_map.json (moved entrances), "" = none
         public string mapEdits;      // persistentDataPath/map_edits.json (Map Editor), "" = none
         public string markerFixes;   // persistentDataPath/marker_fixes.json (Fix Marker on Site record), "" = none
     }
@@ -25,7 +25,7 @@ namespace CampusNavigation.Admin
     /// Share: packs campus_map.json, map_edits.json and marker_fixes.json into one .json in Documents/BSU Campus Nav/share
     /// (send it by Messenger, Drive, USB...). Load: picks that file with Android's file picker (NativeFilePicker
     /// plugin, in Packages), backs up this phone's files, replaces them
-    /// with the shared ones (replace, not merge), reloads the map and the edits, and asks for a new QR scan.
+    /// with the shared ones (replace, not merge), reloads the map and the edits, and re-aligns the map from GPS/VPS.
     /// "Undo last load" puts the backup back. Offline.
     /// </summary>
     public static class EditSharing
@@ -149,8 +149,8 @@ namespace CampusNavigation.Admin
             try { if (b.campusMap.Length > 0) map = JsonUtility.FromJson<CampusMapData>(b.campusMap); } catch (Exception) { }
             if (map != null && map.nodes != null)
             {
-                int signs = map.nodes.FindAll(n => n.nodeType == NodeType.QRAnchor).Count;
-                sb.Append($"\nPhone map: {map.nodes.Count} points, {signs} QR sign(s)");
+                int entrances = map.nodes.FindAll(n => n.nodeType == NodeType.Destination).Count;
+                sb.Append($"\nPhone map: {entrances} entrance(s)");
             }
             else sb.Append("\nPhone map: none (uses the map built into the app)");
 
@@ -173,7 +173,7 @@ namespace CampusNavigation.Admin
 
         /// <summary>
         /// Backs up this phone's files, replaces them with the bundle's, reloads the map and the Map Editor edits, and
-        /// clears the QR alignment (scan again).
+        /// clears the map alignment (it aligns again from GPS/VPS).
         /// </summary>
         public static bool Load(EditShareBundle b, out string message)
         {
@@ -206,7 +206,7 @@ namespace CampusNavigation.Admin
                 message = "Load failed, your files were put back: " + ex.Message;
                 return false;
             }
-            message = Reload() + " Scan a QR sign to line the map up again.";
+            message = Reload() + " The map lines up again from GPS/VPS in a few seconds.";
             Debug.Log($"[EditSharing] Loaded shared edits from {b.from} ({b.createdAt}). Backup: {backup}");
             return true;
         }
@@ -221,13 +221,13 @@ namespace CampusNavigation.Admin
             if (latest == null) { message = "No earlier load to undo."; return false; }
             if (!RestoreFrom(latest, out string error)) { message = "Undo failed: " + error; return false; }
             try { Directory.Delete(latest, true); } catch (Exception) { /* keep it; harmless */ }
-            message = "Your own edits are back. " + Reload() + " Scan a QR sign to line the map up again.";
+            message = "Your own edits are back. " + Reload() + " The map lines up again from GPS/VPS in a few seconds.";
             return true;
         }
 
         private static string Reload()
         {
-            QRAnchorRelocalizer.Instance?.ResetRelocalization();
+            GeoMapAligner.Instance?.ResetAlignment();
             MapDataManager.Instance?.LoadMap();
             int applied = MapEdits.ReloadFromFile();
             return applied > 0

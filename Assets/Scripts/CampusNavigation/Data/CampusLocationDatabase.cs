@@ -125,41 +125,11 @@ namespace CampusNavigation.Data
         }
     }
 
-    /// <summary>Where a QR sign is posted, in words, for the "Where are the QR signs?" list on the scan screen.</summary>
-    [Serializable]
-    public class SignInfo
-    {
-        [Tooltip("QR image name of the sign (Reference Image Library name, e.g. BSU_QR_01). Must match the sign's QR Image Name.")]
-        public string qrImageName = "";
-
-        [Tooltip("Short name shown in the list, e.g. \"Library\". Empty = the sign's label from the map.")]
-        public string displayName = "";
-
-        [TextArea(2, 4)]
-        [Tooltip("Where to find it, e.g. \"Left of the Library's main door, at eye level\".")]
-        public string description = "";
-    }
-
     [CreateAssetMenu(fileName = "CampusLocationDatabase", menuName = "Campus Navigation/Location Database")]
     public class CampusLocationDatabase : ScriptableObject
     {
         [SerializeField]
         public List<LocationInfo> locations = new List<LocationInfo>();
-
-        [Header("QR signs (shown on the scan screen)")]
-        [Tooltip("One entry per QR sign: where it is posted. Signs without an entry are listed with their map label only.")]
-        public List<SignInfo> signs = new List<SignInfo>();
-
-        /// <summary>The sign entry for a QR sign node (matched by QR image name, case-insensitive), or null.</summary>
-        public SignInfo GetSignInfo(CampusNode signNode)
-        {
-            if (signNode == null || signs == null || string.IsNullOrWhiteSpace(signNode.qrPayload)) return null;
-            string key = signNode.qrPayload.Trim();
-            foreach (SignInfo s in signs)
-                if (s != null && string.Equals(s.qrImageName?.Trim(), key, StringComparison.OrdinalIgnoreCase))
-                    return s;
-            return null;
-        }
 
         public LocationInfo GetLocationInfo(string targetName)
         {

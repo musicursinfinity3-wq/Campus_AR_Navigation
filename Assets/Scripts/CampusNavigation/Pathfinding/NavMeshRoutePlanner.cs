@@ -6,7 +6,7 @@ namespace CampusNavigation.Pathfinding
 {
     /// <summary>
     /// Finds a walkable route on the campus NavMesh (baked on MapRoot/CampusModel).
-    /// The NavMesh Surface follows CampusModel when MapRoot moves after a QR scan, so the queries run in
+    /// The NavMesh Surface follows CampusModel when MapRoot moves (GPS/VPS alignment), so the queries run in
     /// world space; the input and output points are MapRoot-local (x = east, z = north, y = 0 on the ground).
     /// </summary>
     public static class NavMeshRoutePlanner
@@ -41,7 +41,7 @@ namespace CampusNavigation.Pathfinding
 
             if (!NavMesh.SamplePosition(fromWorld, out NavMeshHit startHit, Mathf.Max(1f, maxOffMeshDistance), NavMesh.AllAreas))
             {
-                error = $"You are more than {maxOffMeshDistance:F0} m from any walkable campus area. Walk toward the campus and scan a QR code again.";
+                error = $"You are more than {maxOffMeshDistance:F0} m from any walkable campus area. Walk toward a campus walkway and try again.";
                 return false;
             }
             offMeshDistance = HorizontalDistance(fromWorld, startHit.position);
