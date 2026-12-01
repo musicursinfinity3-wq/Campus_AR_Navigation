@@ -1,0 +1,80 @@
+{
+    "mapVersion": "3.0.0",
+    "campusName": "Benguet State University",
+    "savedTimestamp": 1795681969441,
+    "originLatitude": 0.0,
+    "originLongitude": 0.0,
+    "originAltitude": 0.0,
+    "nodes": [
+        {
+            "id": "entrance_information_and_communication_technology",
+            "label": "Information and Communication Technology (ICT)",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -46.900001525878909,
+                "y": 0.0,
+                "z": 373.70001220703127
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_bsu_library_and_information_services_inf",
+            "label": "Library",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -58.40999984741211,
+                "y": 0.0,
+                "z": 323.80999755859377
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "qr_bsu_qr_01",
+            "label": "QR Sign- Outpost Gate",
+            "nodeType": 3,
+            "localPosition": {
+                "x": -115.62000274658203,
+                "y": 1.5,
+                "z": 371.0
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "BSU_QR_01",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": -90.00000762939453,
+                "z": 0.0
+            },
+            "anchorVersion": 2
+        }
+    ],
+    "edges": []
+}

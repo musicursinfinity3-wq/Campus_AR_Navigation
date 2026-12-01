@@ -15,21 +15,332 @@ MonoBehaviour:
   locations:
   - locationName: Library
     openDays: Monday - Saturday
-    officeHours: 7:30 AM - 7:00 PM
-    additionalInfo: Closed on Sundays and Holidays
+    officeHours: 7:30 AM - 6:00 PM (Saturday 8:00 AM - 5:00 PM)
+    additionalInfo: No lunch break. Closed on Sundays and holidays.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: 8760f2b9a0c379f4a93f7f1c8d7e0913, type: 3}
   - locationName: Registrar
     openDays: Monday - Friday
     officeHours: 8:00 AM - 5:00 PM
     additionalInfo: 'Lunch Break: 12:00 PM - 1:00 PM'
-  - locationName: Accounting
+    nodeId: 
+    entranceLandmark: Administration Building Annex
+    category: 1
+    building: Administration Building Annex
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: 6b1f799cb1e97104aae45e08b7b2a384, type: 3}
+  - locationName: Medical Clinic
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 12:00 NN, 1:00 PM - 5:00 PM
+    additionalInfo: 12:00 NN - 1:00 PM for emergency cases only. Closed on weekends
+      and holidays.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: 4a9bf51b1b379df47a6695c2f12a8a62, type: 3}
+  - locationName: College of Agriculture (CA)
     openDays: Monday - Friday
     officeHours: 8:00 AM - 5:00 PM
-    additionalInfo: Window 1 to 4
-  - locationName: Clinic
+    additionalInfo: Closed on weekends and holidays.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: 6c1feb2b3bad07b48bb3ae7b5229e9c1, type: 3}
+  - locationName: College of Engineering (CE)
     openDays: Monday - Friday
     officeHours: 8:00 AM - 5:00 PM
-    additionalInfo: Nurse on duty
-  - locationName: Guidance Office
+    additionalInfo: Closed on weekends and holidays.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: d686e0bf8e5c0bd4f8768435ec44dd12, type: 3}
+  - locationName: College of Teacher Education (CTE)
     openDays: Monday - Friday
     officeHours: 8:00 AM - 5:00 PM
-    additionalInfo: By appointment or walk-in
+    additionalInfo: Closed on weekends and holidays.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: 821a85b974d50ca439331ad3120a6edd, type: 3}
+  - locationName: Information and Communication Technology (ICT)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Closed on weekends and holidays.
+    nodeId: 
+    entranceLandmark: 
+    category: 1
+    building: 
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: b14eee73deb015b45bc6a57e77cd2a46, type: 3}
+  - locationName: Anthurium Hall
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Closed on weekends and holidays.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: 
+    entrancePhoto: {fileID: 21300000, guid: 1943710b92fceab4896e588738dbf045, type: 3}
+  - locationName: Covered Court
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Covered court for school and sports events.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: Open Gym
+    entrancePhoto: {fileID: 21300000, guid: 64085853900cdb045a30ff6d3cd56fb5, type: 3}
+  - locationName: Administration Office
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: 'Administration Building 1: Office of the President, Accounting,
+      Cashier, Budget, Records and Human Resource offices. Lunch Break: 12:00 PM
+      - 1:00 PM'
+    nodeId: 
+    entranceLandmark: 
+    category: 1
+    building: 
+    floor: 
+    room: 
+    aliases: Admin Building 1, Cashier, Accounting, Records, HR, President
+    entrancePhoto: {fileID: 21300000, guid: 2b1b470df7584a44d9ce0a6aaec20097, type: 3}
+  - locationName: Administration Building Annex
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: 'Administration Building 2: Registrar, Planning and Development,
+      Public Affairs, Supply and Property, Procurement and Security offices. Lunch
+      Break: 12:00 PM - 1:00 PM'
+    nodeId: 
+    entranceLandmark: 
+    category: 1
+    building: 
+    floor: 
+    room: 
+    aliases: Admin Building 2, Procurement, Supply
+    entrancePhoto: {fileID: 21300000, guid: 6b1f799cb1e97104aae45e08b7b2a384, type: 3}
+  - locationName: Animal Science Department
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Classrooms, laboratories and a meat processing room.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: Animal Sciences
+    entrancePhoto: {fileID: 21300000, guid: 23535d32cabb6d447b9e79d71dd513a9, type: 3}
+  - locationName: College of Home Economics and Technology (CHET)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Classrooms, laboratories, a computer room and a multi-purpose
+      room.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: CHET, Home Economics
+    entrancePhoto: {fileID: 21300000, guid: 49776c74ead2d674897478ff1262ee73, type: 3}
+  - locationName: College of Human Kinetics
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Classrooms, equipment room and the Director's Office.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: CHK, PE, Physical Education
+    entrancePhoto: {fileID: 21300000, guid: 6266efe876571b04a970c52a851c14fa, type: 3}
+  - locationName: College of Natural Sciences (CNS) + College of Arts and Humanities
+      (CAH)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Classrooms, a function hall and student and faculty lounges.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: CNS, CAH, Natural Sciences, Arts and Humanities
+    entrancePhoto: {fileID: 21300000, guid: 313c19468c529ce46a9e4e116b103ded, type: 3}
+  - locationName: College of Nursing (New Building)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Classrooms, laboratories and faculty rooms.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: Nursing, CN
+    entrancePhoto: {fileID: 21300000, guid: 09da6dc493104fb4a9a700593a419fcd, type: 3}
+  - locationName: College of Social Sciences (CSS)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Classrooms, a quadrangle and student and faculty lounges.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: CSS, Social Sciences
+    entrancePhoto: {fileID: 21300000, guid: 469407108cf8de84d973c1a4efa7947c, type: 3}
+  - locationName: Guestel
+    openDays: 
+    officeHours: 
+    additionalInfo: University guest house for accommodation and lodging.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: Executive Guest House, Guest House
+    entrancePhoto: {fileID: 21300000, guid: b234d5ce521c9634a84faf0590b37279, type: 3}
+  - locationName: Gymnasium
+    openDays: 
+    officeHours: 
+    additionalInfo: Covered court for school and sports events.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: Gym
+    entrancePhoto: {fileID: 21300000, guid: 2b6cab136703f3443ba2df2d3c76adf2, type: 3}
+  - locationName: Historical Museum
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: University Museum since 2011, in the old principal's cottage.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: University Museum, Museum
+    entrancePhoto: {fileID: 21300000, guid: 69b8e3d7f9c29924d805c67a97c5d4d4, type: 3}
+  - locationName: Ladies Dormitory
+    openDays: 
+    officeHours: 
+    additionalInfo: Student dormitory (Ladies Dormitory 1).
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: Dorm, Ladies Dorm
+    entrancePhoto: {fileID: 21300000, guid: 3959a54141d8d2c48bb1b42dfc0bd6fe, type: 3}
+  - locationName: Office of Student Services (OSS)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: 'Guidance and counseling, scholarships and grants, student housing,
+      discipline and student organizations. Lunch Break: 12:00 PM - 1:00 PM'
+    nodeId: 
+    entranceLandmark: 
+    category: 3
+    building: 
+    floor: 
+    room: 
+    aliases: OSS, Guidance, Scholarship, Student Affairs
+    entrancePhoto: {fileID: 21300000, guid: 57f6e71c0e83e9a45bf68c448e865678, type: 3}
+  - locationName: SLS Canteen (Dalmayen)
+    openDays: 
+    officeHours: 
+    additionalInfo: Serves students, staff and the public; also takes catering orders.
+    nodeId: 
+    entranceLandmark: 
+    category: 4
+    building: 
+    floor: 
+    room: 
+    aliases: Canteen, Dalmayen
+    entrancePhoto: {fileID: 21300000, guid: aa12a793357c6934c820fc803b2084a8, type: 3}
+  - locationName: Secondary Laboratory School (SLS)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: 'High school of the university: classrooms, laboratories, computer
+      room and function hall.'
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: SLS, Laboratory School, High School
+    entrancePhoto: {fileID: 21300000, guid: f728797ddd262e24cbd102dbba1eaa14, type: 3}
+  - locationName: College of Information Sciences (CIS)
+    openDays: Monday - Friday
+    officeHours: 8:00 AM - 5:00 PM
+    additionalInfo: Classrooms, laboratories and faculty rooms.
+    nodeId: 
+    entranceLandmark: 
+    category: 2
+    building: 
+    floor: 
+    room: 
+    aliases: CIS, Information Sciences
+    entrancePhoto: {fileID: 21300000, guid: 38d6a4d2abec2244da9b01d65262af42, type: 3}
+  signs:
+  - qrImageName: BSU_QR_01
+    displayName: Outpost Gate
+    description: Posted inside the catwalk shade beside the Police Outpost
+  - qrImageName: BSU_QR_02
+    displayName: College of Engineering (CE)
+    description: Beside the College of Engineering entrance
+  - qrImageName: BSU_QR_03
+    displayName: Information and Communication Technology (ICT)
+    description: Beside the ICT building entrance.
+  - qrImageName: BSU_QR_04
+    displayName: Library
+    description: Beside the Library entrance.
+  - qrImageName: BSU_QR_05
+    displayName: Medical Clinic
+    description: Beside the Medical Clinic entrance.
+  - qrImageName: BSU_QR_06
+    displayName: College of Teacher Education (CTE)
+    description: Near the College of Teacher Education, about 15 m from its entrance.
+  - qrImageName: BSU_Main_Entrance
+    displayName: Test sign
+    description: Test sign for trying the app (not a real campus sign).

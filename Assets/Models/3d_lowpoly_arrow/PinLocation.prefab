@@ -60,7 +60,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: -0.7071068, y: 0, z: 0, w: 0.7071068}
   m_LocalPosition: {x: 0, y: 1, z: 0}
-  m_LocalScale: {x: 128, y: 128, z: 128}
+  m_LocalScale: {x: 96, y: 96, z: 96}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 3974440015976744952}
@@ -79,6 +79,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a2ea91addf4af7c469fd8e9b2b4f98f1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::'
+  rotationSpeed: 60
+  bobAmplitude: 0.15
+  bobFrequency: 2
 --- !u!1 &3954502727610342391
 GameObject:
   m_ObjectHideFlags: 0

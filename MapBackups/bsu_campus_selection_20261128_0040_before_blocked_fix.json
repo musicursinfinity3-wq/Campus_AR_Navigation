@@ -1,0 +1,1382 @@
+{
+    "version": 1,
+    "source": "BSU_map.osm (OpenStreetMap export, 26 Nov 2026). Data (c) OpenStreetMap contributors, ODbL.",
+    "note": "Buildings and paths approved on 26 Nov 2026: BSU side of Halsema Highway only, non-school and outside buildings removed, official BSU names added. 26 Nov: Main Library also houses ICT; highway and footbridge removed from paths; ground stops 1.5 m west of the covered catwalk (way 692563375). Building names updated from Google Maps and the BSU campus map page (26 Nov). extraPaths/extraAreas traced from Google Maps satellite on 26 Nov, in model metres from the origin.",
+    "defaultHeight": 4.0,
+    "groundWestEdgeWayId": "692563375",
+    "groundWestEdgeOffset": 1.5,
+    "buildings": [
+        {
+            "osmType": "relation",
+            "osmId": "6821060",
+            "outerWayIds": [
+                "461802869"
+            ],
+            "name": "College of Natural Sciences (CNS) + College of Arts and Humanities (CAH)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "relation",
+            "osmId": "6821061",
+            "outerWayIds": [
+                "461802876"
+            ],
+            "name": "College of Social Sciences (CSS)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "relation",
+            "osmId": "6821062",
+            "outerWayIds": [
+                "461802880"
+            ],
+            "name": "College of Agriculture (CA)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "relation",
+            "osmId": "6821063",
+            "outerWayIds": [
+                "461802882"
+            ],
+            "name": "College of Teacher Education (CTE)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "234142533",
+            "outerWayIds": [
+                "234142533"
+            ],
+            "name": "Gymnasium",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "234142588",
+            "outerWayIds": [
+                "234142588"
+            ],
+            "name": "BSU Open Gym",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "234142604",
+            "outerWayIds": [
+                "234142604"
+            ],
+            "name": "College of Human Kinetics",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "234143327",
+            "outerWayIds": [
+                "234143327"
+            ],
+            "name": "Vocational Agriculture Building",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259319256",
+            "outerWayIds": [
+                "259319256"
+            ],
+            "name": "Animal Science Department",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259319260",
+            "outerWayIds": [
+                "259319260"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259319368",
+            "outerWayIds": [
+                "259319368"
+            ],
+            "name": "Agricultural Training Institute - Cordillera Administrative Region (ATI-CAR)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259319373",
+            "outerWayIds": [
+                "259319373"
+            ],
+            "name": "BSU Marketing Center",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259319592",
+            "outerWayIds": [
+                "259319592"
+            ],
+            "name": "BSU Ladies Dormitory",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259323667",
+            "outerWayIds": [
+                "259323667"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259323669",
+            "outerWayIds": [
+                "259323669"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "259335411",
+            "outerWayIds": [
+                "259335411"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461802867",
+            "outerWayIds": [
+                "461802867"
+            ],
+            "name": "Administration Building Annex",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461802868",
+            "outerWayIds": [
+                "461802868"
+            ],
+            "name": "Benguet State University Administration Office",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461802872",
+            "outerWayIds": [
+                "461802872"
+            ],
+            "name": "BSU Bakery",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461802873",
+            "outerWayIds": [
+                "461802873"
+            ],
+            "name": "College of Home Economics and Technology (CHET)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461802878",
+            "outerWayIds": [
+                "461802878"
+            ],
+            "name": "Department of Soil Science",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805395",
+            "outerWayIds": [
+                "461805395"
+            ],
+            "name": "BSU Library and Information Services + ICT Building",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805398",
+            "outerWayIds": [
+                "461805398"
+            ],
+            "name": "Km. 6 Police Outpost",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805400",
+            "outerWayIds": [
+                "461805400"
+            ],
+            "name": "Secondary Laboratory School (SLS)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805401",
+            "outerWayIds": [
+                "461805401"
+            ],
+            "name": "USAID Building",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805403",
+            "outerWayIds": [
+                "461805403"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805405",
+            "outerWayIds": [
+                "461805405"
+            ],
+            "name": "SLS Canteen (Dalmayen)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805411",
+            "outerWayIds": [
+                "461805411"
+            ],
+            "name": "College of Engineering (CE)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805413",
+            "outerWayIds": [
+                "461805413"
+            ],
+            "name": "Office of Student Services (OSS)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "461805415",
+            "outerWayIds": [
+                "461805415"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "554346396",
+            "outerWayIds": [
+                "554346396"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "676726729",
+            "outerWayIds": [
+                "676726729"
+            ],
+            "name": "BSU Home Management",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "678028584",
+            "outerWayIds": [
+                "678028584"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "678029070",
+            "outerWayIds": [
+                "678029070"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "687477859",
+            "outerWayIds": [
+                "687477859"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "687477861",
+            "outerWayIds": [
+                "687477861"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "687488893",
+            "outerWayIds": [
+                "687488893"
+            ],
+            "name": "BSU Historical Museum",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "687488981",
+            "outerWayIds": [
+                "687488981"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "687488982",
+            "outerWayIds": [
+                "687488982"
+            ],
+            "name": "BSU Anthurium Hall",
+            "height": 0.0,
+            "customOutline": [
+                {
+                    "x": -22.36,
+                    "z": 401.51
+                },
+                {
+                    "x": -14.37,
+                    "z": 401.51
+                },
+                {
+                    "x": -13.87,
+                    "z": 399.28
+                },
+                {
+                    "x": -9.87,
+                    "z": 399.03
+                },
+                {
+                    "x": -9.37,
+                    "z": 391.34
+                },
+                {
+                    "x": -5.37,
+                    "z": 385.88
+                },
+                {
+                    "x": -6.87,
+                    "z": 383.4
+                },
+                {
+                    "x": -12.37,
+                    "z": 386.87
+                },
+                {
+                    "x": -20.86,
+                    "z": 386.62
+                },
+                {
+                    "x": -23.86,
+                    "z": 386.77
+                },
+                {
+                    "x": -25.86,
+                    "z": 395.55
+                },
+                {
+                    "x": -22.36,
+                    "z": 396.05
+                }
+            ]
+        },
+        {
+            "osmType": "way",
+            "osmId": "687488984",
+            "outerWayIds": [
+                "687488984"
+            ],
+            "name": "BSU Guestel",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "1425113294",
+            "outerWayIds": [
+                "1425113294"
+            ],
+            "name": "College of Information Sciences (CIS)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "1425113296",
+            "outerWayIds": [
+                "1425113296"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "1425113297",
+            "outerWayIds": [
+                "1425113297"
+            ],
+            "name": "College of Nursing (New Building)",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "1425113298",
+            "outerWayIds": [
+                "1425113298"
+            ],
+            "name": "",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "way",
+            "osmId": "1425124700",
+            "outerWayIds": [
+                "1425124700"
+            ],
+            "name": "BSU Medical Clinic",
+            "height": 0.0,
+            "customOutline": []
+        },
+        {
+            "osmType": "custom",
+            "osmId": "custom_1",
+            "outerWayIds": [],
+            "name": "test",
+            "height": 0.0,
+            "customOutline": [
+                {
+                    "x": 20.90999984741211,
+                    "z": 491.989990234375
+                },
+                {
+                    "x": 13.020000457763672,
+                    "z": 492.0199890136719
+                },
+                {
+                    "x": 13.039999961853028,
+                    "z": 493.989990234375
+                },
+                {
+                    "x": 20.8700008392334,
+                    "z": 494.7300109863281
+                }
+            ]
+        }
+    ],
+    "paths": [
+        {
+            "osmId": "96521704",
+            "kind": "unclassified",
+            "width": 5.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "98717914",
+            "kind": "unclassified",
+            "width": 5.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "98717922",
+            "kind": "unclassified",
+            "width": 5.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "127284738",
+            "kind": "unclassified",
+            "width": 5.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "127284756",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "127285485",
+            "kind": "unclassified",
+            "width": 5.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "336770976",
+            "kind": "unclassified",
+            "width": 5.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "376918888",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "376918889",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "376918890",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "376919442",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "378091689",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "460265769",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "461802875",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "461802885",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "461805396",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "461805416",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "668009852",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "692563375",
+            "kind": "footway",
+            "width": 2.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "949416375",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "949416378",
+            "kind": "footway",
+            "width": 2.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "949416389",
+            "kind": "steps",
+            "width": 2.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1366768321",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1390873849",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1425113287",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1425113295",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1479891189",
+            "kind": "unclassified",
+            "width": 5.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1479902508",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1479902512",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1479902513",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1479902514",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1480337963",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1480337964",
+            "kind": "footway",
+            "width": 2.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1480337965",
+            "kind": "footway",
+            "width": 2.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1480337966",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        },
+        {
+            "osmId": "1480337968",
+            "kind": "service",
+            "width": 4.0,
+            "name": "",
+            "hidden": false
+        }
+    ],
+    "origin": {
+        "name": "Administration Building (centre)",
+        "lat": 16.4519961,
+        "lon": 120.590634
+    },
+    "extraPaths": [
+        {
+            "name": "Inner covered catwalk (Km. 6 Police Outpost to BSU Marketing Center gate)",
+            "kind": "footway",
+            "width": 2.0,
+            "points": [
+                {
+                    "x": -116.88999938964844,
+                    "z": 377.9100036621094
+                },
+                {
+                    "x": -116.77999877929688,
+                    "z": 373.5
+                },
+                {
+                    "x": -116.80000305175781,
+                    "z": 356.0
+                },
+                {
+                    "x": -101.80000305175781,
+                    "z": 356.79998779296877
+                },
+                {
+                    "x": -98.80000305175781,
+                    "z": 346.70001220703127
+                },
+                {
+                    "x": -98.0,
+                    "z": 337.70001220703127
+                },
+                {
+                    "x": -95.5,
+                    "z": 328.5
+                },
+                {
+                    "x": -90.9000015258789,
+                    "z": 310.5
+                },
+                {
+                    "x": -86.5,
+                    "z": 292.20001220703127
+                },
+                {
+                    "x": -80.4000015258789,
+                    "z": 261.70001220703127
+                },
+                {
+                    "x": -73.9000015258789,
+                    "z": 223.5
+                },
+                {
+                    "x": -68.0999984741211,
+                    "z": 196.3000030517578
+                },
+                {
+                    "x": -63.79999923706055,
+                    "z": 174.0
+                },
+                {
+                    "x": -58.0,
+                    "z": 144.39999389648438
+                },
+                {
+                    "x": -54.79999923706055,
+                    "z": 131.6999969482422
+                },
+                {
+                    "x": -53.29999923706055,
+                    "z": 123.0999984741211
+                }
+            ]
+        }
+    ],
+    "extraAreas": [
+        {
+            "name": "Paved walkway to BSU Library",
+            "points": [
+                {
+                    "x": -82.80000305175781,
+                    "z": 324.70001220703127
+                },
+                {
+                    "x": -59.400001525878909,
+                    "z": 324.70001220703127
+                },
+                {
+                    "x": -59.400001525878909,
+                    "z": 318.70001220703127
+                },
+                {
+                    "x": -82.80000305175781,
+                    "z": 318.70001220703127
+                }
+            ]
+        },
+        {
+            "name": "Paved parking in front of College of Information Sciences",
+            "points": [
+                {
+                    "x": 27.600000381469728,
+                    "z": -180.10000610351563
+                },
+                {
+                    "x": 62.5,
+                    "z": -180.10000610351563
+                },
+                {
+                    "x": 62.5,
+                    "z": -204.1999969482422
+                },
+                {
+                    "x": 27.600000381469728,
+                    "z": -204.1999969482422
+                }
+            ]
+        }
+    ],
+    "blockedAreas": [
+        {
+            "name": "blocked area",
+            "points": [
+                {
+                    "x": -115.1500015258789,
+                    "z": 377.8299865722656
+                },
+                {
+                    "x": -115.29000091552735,
+                    "z": 357.6700134277344
+                },
+                {
+                    "x": -96.87999725341797,
+                    "z": 359.6000061035156
+                },
+                {
+                    "x": -101.23999786376953,
+                    "z": 381.3800048828125
+                }
+            ]
+        },
+        {
+            "name": "near library",
+            "points": [
+                {
+                    "x": -84.69999694824219,
+                    "z": 340.3599853515625
+                },
+                {
+                    "x": -81.20999908447266,
+                    "z": 325.0199890136719
+                },
+                {
+                    "x": -63.70000076293945,
+                    "z": 327.54998779296877
+                },
+                {
+                    "x": -67.47000122070313,
+                    "z": 343.8399963378906
+                }
+            ]
+        },
+        {
+            "name": "blocked area",
+            "points": [
+                {
+                    "x": -93.75,
+                    "z": 381.2300109863281
+                },
+                {
+                    "x": -92.5999984741211,
+                    "z": 375.7099914550781
+                },
+                {
+                    "x": -66.02999877929688,
+                    "z": 381.5199890136719
+                },
+                {
+                    "x": -67.41999816894531,
+                    "z": 387.5899963378906
+                }
+            ]
+        },
+        {
+            "name": "blocked area",
+            "points": [
+                {
+                    "x": -63.560001373291019,
+                    "z": 388.5799865722656
+                },
+                {
+                    "x": -59.790000915527347,
+                    "z": 373.3900146484375
+                },
+                {
+                    "x": -49.63999938964844,
+                    "z": 375.7200012207031
+                },
+                {
+                    "x": -54.279998779296878,
+                    "z": 390.3500061035156
+                }
+            ]
+        },
+        {
+            "name": "blocked area",
+            "points": [
+                {
+                    "x": 15.479999542236329,
+                    "z": 435.9700012207031
+                },
+                {
+                    "x": 12.34000015258789,
+                    "z": 419.1099853515625
+                },
+                {
+                    "x": 5.010000228881836,
+                    "z": 407.19000244140627
+                },
+                {
+                    "x": -2.319999933242798,
+                    "z": 402.20001220703127
+                },
+                {
+                    "x": -16.280000686645509,
+                    "z": 400.5299987792969
+                },
+                {
+                    "x": -25.81999969482422,
+                    "z": 396.0899963378906
+                },
+                {
+                    "x": -22.270000457763673,
+                    "z": 386.3699951171875
+                },
+                {
+                    "x": -31.280000686645509,
+                    "z": 384.2900085449219
+                },
+                {
+                    "x": -45.0099983215332,
+                    "z": 286.1000061035156
+                },
+                {
+                    "x": -2.890000104904175,
+                    "z": -1.0399999618530274
+                },
+                {
+                    "x": 53.65999984741211,
+                    "z": -5.599999904632568
+                },
+                {
+                    "x": 38.54999923706055,
+                    "z": 436.1499938964844
+                }
+            ]
+        },
+        {
+            "name": "blocked area",
+            "points": [
+                {
+                    "x": -118.98999786376953,
+                    "z": 373.2200012207031
+                },
+                {
+                    "x": -118.29000091552735,
+                    "z": 354.7300109863281
+                },
+                {
+                    "x": -102.19000244140625,
+                    "z": 336.3399963378906
+                },
+                {
+                    "x": -82.20999908447266,
+                    "z": 250.38999938964845
+                },
+                {
+                    "x": -57.58000183105469,
+                    "z": 130.6199951171875
+                },
+                {
+                    "x": -80.7699966430664,
+                    "z": 124.22000122070313
+                },
+                {
+                    "x": -112.83999633789063,
+                    "z": 281.9800109863281
+                },
+                {
+                    "x": -128.64999389648438,
+                    "z": 349.6099853515625
+                },
+                {
+                    "x": -131.35000610351563,
+                    "z": 369.9800109863281
+                }
+            ]
+        },
+        {
+            "name": "blocked area",
+            "points": [
+                {
+                    "x": -133.3800048828125,
+                    "z": 382.25
+                },
+                {
+                    "x": -80.45999908447266,
+                    "z": 396.8399963378906
+                },
+                {
+                    "x": -40.029998779296878,
+                    "z": 416.67999267578127
+                },
+                {
+                    "x": -13.880000114440918,
+                    "z": 413.20001220703127
+                },
+                {
+                    "x": -2.7300000190734865,
+                    "z": 417.3800048828125
+                },
+                {
+                    "x": -0.20000000298023225,
+                    "z": 426.2300109863281
+                },
+                {
+                    "x": -3.0899999141693117,
+                    "z": 446.2300109863281
+                },
+                {
+                    "x": -6.380000114440918,
+                    "z": 461.8599853515625
+                },
+                {
+                    "x": -10.449999809265137,
+                    "z": 474.7799987792969
+                },
+                {
+                    "x": -15.670000076293946,
+                    "z": 498.2300109863281
+                },
+                {
+                    "x": -24.280000686645509,
+                    "z": 528.6400146484375
+                },
+                {
+                    "x": -25.200000762939454,
+                    "z": 543.75
+                },
+                {
+                    "x": -31.59000015258789,
+                    "z": 570.52001953125
+                },
+                {
+                    "x": -33.040000915527347,
+                    "z": 600.469970703125
+                },
+                {
+                    "x": -39.060001373291019,
+                    "z": 621.510009765625
+                },
+                {
+                    "x": -50.38999938964844,
+                    "z": 653.6300048828125
+                },
+                {
+                    "x": -70.4800033569336,
+                    "z": 655.8599853515625
+                },
+                {
+                    "x": -110.08000183105469,
+                    "z": 651.72998046875
+                },
+                {
+                    "x": -115.83000183105469,
+                    "z": 690.72998046875
+                },
+                {
+                    "x": -146.9600067138672,
+                    "z": 686.0499877929688
+                },
+                {
+                    "x": -161.08999633789063,
+                    "z": 699.3300170898438
+                },
+                {
+                    "x": -198.4199981689453,
+                    "z": 694.530029296875
+                }
+            ]
+        },
+        {
+            "name": "blocked area",
+            "points": [
+                {
+                    "x": 11.40999984741211,
+                    "z": 490.7799987792969
+                },
+                {
+                    "x": 11.4399995803833,
+                    "z": 496.32000732421877
+                },
+                {
+                    "x": 20.5,
+                    "z": 496.19000244140627
+                },
+                {
+                    "x": 20.5,
+                    "z": 497.3800048828125
+                },
+                {
+                    "x": 10.40999984741211,
+                    "z": 497.2900085449219
+                },
+                {
+                    "x": 10.359999656677246,
+                    "z": 490.510009765625
+                }
+            ]
+        }
+    ],
+    "groundOutline": [
+        {
+            "x": 122.51000213623047,
+            "z": -199.5500030517578
+        },
+        {
+            "x": -12.0600004196167,
+            "z": -242.72999572753907
+        },
+        {
+            "x": -12.699999809265137,
+            "z": -239.85000610351563
+        },
+        {
+            "x": -17.020000457763673,
+            "z": -215.38999938964845
+        },
+        {
+            "x": -20.18000030517578,
+            "z": -197.49000549316407
+        },
+        {
+            "x": -21.229999542236329,
+            "z": -192.14999389648438
+        },
+        {
+            "x": -25.329999923706056,
+            "z": -168.72999572753907
+        },
+        {
+            "x": -27.68000030517578,
+            "z": -156.0399932861328
+        },
+        {
+            "x": -32.970001220703128,
+            "z": -129.1699981689453
+        },
+        {
+            "x": -38.130001068115237,
+            "z": -100.87999725341797
+        },
+        {
+            "x": -43.0,
+            "z": -75.8499984741211
+        },
+        {
+            "x": -45.380001068115237,
+            "z": -64.19000244140625
+        },
+        {
+            "x": -47.7400016784668,
+            "z": -53.81999969482422
+        },
+        {
+            "x": -52.7400016784668,
+            "z": -30.209999084472658
+        },
+        {
+            "x": -61.61000061035156,
+            "z": 13.149999618530274
+        },
+        {
+            "x": -69.19999694824219,
+            "z": 48.689998626708987
+        },
+        {
+            "x": -76.20999908447266,
+            "z": 80.97000122070313
+        },
+        {
+            "x": -83.81999969482422,
+            "z": 118.06999969482422
+        },
+        {
+            "x": -84.37999725341797,
+            "z": 120.77999877929688
+        },
+        {
+            "x": -91.81999969482422,
+            "z": 156.0399932861328
+        },
+        {
+            "x": -98.41000366210938,
+            "z": 186.17999267578126
+        },
+        {
+            "x": -109.70999908447266,
+            "z": 239.2100067138672
+        },
+        {
+            "x": -117.87999725341797,
+            "z": 277.30999755859377
+        },
+        {
+            "x": -125.47000122070313,
+            "z": 316.8399963378906
+        },
+        {
+            "x": -133.33999633789063,
+            "z": 355.94000244140627
+        },
+        {
+            "x": -137.24000549316407,
+            "z": 375.8399963378906
+        },
+        {
+            "x": -144.50999450683595,
+            "z": 414.0799865722656
+        },
+        {
+            "x": -150.19000244140626,
+            "z": 441.80999755859377
+        },
+        {
+            "x": -154.82000732421876,
+            "z": 464.8399963378906
+        },
+        {
+            "x": -163.4199981689453,
+            "z": 504.7900085449219
+        },
+        {
+            "x": -172.42999267578126,
+            "z": 546.1699829101563
+        },
+        {
+            "x": -179.00999450683595,
+            "z": 579.1500244140625
+        },
+        {
+            "x": -186.17999267578126,
+            "z": 611.5599975585938
+        },
+        {
+            "x": -192.89999389648438,
+            "z": 643.969970703125
+        },
+        {
+            "x": -197.2100067138672,
+            "z": 664.72998046875
+        },
+        {
+            "x": -204.07000732421876,
+            "z": 697.010009765625
+        },
+        {
+            "x": -206.24000549316407,
+            "z": 707.6400146484375
+        },
+        {
+            "x": -207.3699951171875,
+            "z": 713.219970703125
+        },
+        {
+            "x": -212.3800048828125,
+            "z": 738.8099975585938
+        },
+        {
+            "x": -168.72999572753907,
+            "z": 752.6400146484375
+        },
+        {
+            "x": -21.489999771118165,
+            "z": 810.0700073242188
+        },
+        {
+            "x": 190.1699981689453,
+            "z": -153.27000427246095
+        }
+    ]
+}

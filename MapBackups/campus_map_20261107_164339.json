@@ -1,0 +1,314 @@
+{
+    "mapVersion": "2.0.0",
+    "campusName": "BSU_MainCampus_Map",
+    "savedTimestamp": 1794041014770,
+    "originLatitude": 16.455399560796868,
+    "originLongitude": 120.59009964488031,
+    "originAltitude": 15.0,
+    "nodes": [
+        {
+            "id": "node_0001",
+            "label": "Start Point",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "latitude": 16.455399560796868,
+            "longitude": 120.59009964488031,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040990015,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 4.676510810852051,
+                "y": 87.0787582397461,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0002",
+            "label": "Node 2",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 4.023313522338867e-7,
+                "y": 0.0,
+                "z": 3.0666680335998537
+            },
+            "latitude": 16.45540031559241,
+            "longitude": 120.59009988836427,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040992929,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 4.676510810852051,
+                "y": 87.0787582397461,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0003",
+            "label": "Node 3",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 2.980232238769531e-7,
+                "y": 0.0,
+                "z": 6.066701889038086
+            },
+            "latitude": 16.455399833322319,
+            "longitude": 120.59010029583992,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040993431,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 4.676510810852051,
+                "y": 87.0787582397461,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0004",
+            "label": "Node 4",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 0.2456977665424347,
+                "y": 0.0,
+                "z": 9.07209587097168
+            },
+            "latitude": 16.455400451812865,
+            "longitude": 120.5901000697468,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040993929,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 16.13569450378418,
+                "y": 105.41339111328125,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0005",
+            "label": "Node 5",
+            "nodeType": 0,
+            "localPosition": {
+                "x": 1.1523725986480713,
+                "y": 0.0,
+                "z": 11.963600158691407
+            },
+            "latitude": 16.455399575864324,
+            "longitude": 120.59009951588549,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040994434,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 16.13572883605957,
+                "y": 91.66249084472656,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0006",
+            "label": "Node 6",
+            "nodeType": 0,
+            "localPosition": {
+                "x": -0.12335491180419922,
+                "y": 0.0,
+                "z": 9.18651008605957
+            },
+            "latitude": 16.455399677702326,
+            "longitude": 120.59009987138036,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040995819,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 27.59505271911621,
+                "y": 258.00408935546877,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0007",
+            "label": "Node 7",
+            "nodeType": 0,
+            "localPosition": {
+                "x": -0.1530560553073883,
+                "y": 0.0,
+                "z": 6.128597259521484
+            },
+            "latitude": 16.455399767216475,
+            "longitude": 120.59010013507647,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040996345,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 25.303260803222658,
+                "y": 270.60919189453127,
+                "z": -9.443790531804552e-7
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0008",
+            "label": "Node 8",
+            "nodeType": 0,
+            "localPosition": {
+                "x": -0.29709357023239138,
+                "y": 0.0,
+                "z": 3.1174545288085939
+            },
+            "latitude": 16.455400044819418,
+            "longitude": 120.59010035686755,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040996846,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 23.011444091796876,
+                "y": 268.3173828125,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0009",
+            "label": "Node 9",
+            "nodeType": 0,
+            "localPosition": {
+                "x": -0.3640904128551483,
+                "y": 0.0,
+                "z": 0.018804699182510377
+            },
+            "latitude": 16.455400110976279,
+            "longitude": 120.59010004038329,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794040997364,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 23.011444091796876,
+                "y": 268.3173828125,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "node_0010",
+            "label": "Node 10",
+            "nodeType": 0,
+            "localPosition": {
+                "x": -0.3857223093509674,
+                "y": 0.0,
+                "z": -0.9816867113113403
+            },
+            "latitude": 16.455400179985348,
+            "longitude": 120.59009987052075,
+            "altitude": 15.0,
+            "horizontalAccuracy": 3.5,
+            "sampleCount": 1,
+            "recordedTimestamp": 1794041014767,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 13.84450912475586,
+                "y": 86.1174087524414,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        }
+    ],
+    "edges": [
+        {
+            "id": "edge_node_0001_node_0002",
+            "fromNodeId": "node_0001",
+            "toNodeId": "node_0002",
+            "distance": 3.0666680335998537,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0002_node_0003",
+            "fromNodeId": "node_0002",
+            "toNodeId": "node_0003",
+            "distance": 3.0000338554382326,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0003_node_0004",
+            "fromNodeId": "node_0003",
+            "toNodeId": "node_0004",
+            "distance": 3.015420436859131,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0004_node_0005",
+            "fromNodeId": "node_0004",
+            "toNodeId": "node_0005",
+            "distance": 3.030322790145874,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0005_node_0006",
+            "fromNodeId": "node_0005",
+            "toNodeId": "node_0006",
+            "distance": 3.05609393119812,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0006_node_0007",
+            "fromNodeId": "node_0006",
+            "toNodeId": "node_0007",
+            "distance": 3.0580570697784426,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0007_node_0008",
+            "fromNodeId": "node_0007",
+            "toNodeId": "node_0008",
+            "distance": 3.0145857334136965,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0008_node_0009",
+            "fromNodeId": "node_0008",
+            "toNodeId": "node_0009",
+            "distance": 3.0993740558624269,
+            "isAccessible": true,
+            "isStairs": false
+        },
+        {
+            "id": "edge_node_0009_node_0010",
+            "fromNodeId": "node_0009",
+            "toNodeId": "node_0010",
+            "distance": 1.0007251501083375,
+            "isAccessible": true,
+            "isStairs": false
+        }
+    ]
+}

@@ -5,7 +5,6 @@ using System.Text;
 using CampusNavigation.Data;
 using CampusNavigation.Localization;
 using CampusNavigation.Navigation;
-using CampusNavigation.Sensors;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 
@@ -48,12 +47,11 @@ namespace CampusNavigation.Diagnostics
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         private const string HEADER =
             "time_s,clock,row_type,event,detail," +
-            "gps_running,gps_lat,gps_lon,gps_acc_m,gps_fix_ts,heading_deg,heading_acc_deg," +
             "cam_x,cam_y,cam_z,cam_yaw," +
             "maproot_x,maproot_y,maproot_z,maproot_yaw," +
-            "ar_map_x,ar_map_z,gps_map_x,gps_map_z,ar_gps_offset_m," +
+            "ar_map_x,ar_map_z," +
             "ar_session_state,not_tracking_reason," +
-            "gps_snapped,qr_relocalized,active_anchor," +
+            "qr_relocalized,active_anchor," +
             "navigating,dest_id,dest_label,segment_index,dist_to_route_m,remaining_m";
 
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -64,7 +62,6 @@ namespace CampusNavigation.Diagnostics
         private float flushTimer;
 
         // Instances we are subscribed to (so we unsubscribe from exactly these)
-        private GpsRelocalizer subscribedGps;
         private QRAnchorRelocalizer subscribedQr;
         private NavigationSessionManager subscribedNav;
         private MapDataManager subscribedMap;
@@ -198,14 +195,6 @@ namespace CampusNavigation.Diagnostics
 
         private void TrySubscribe()
         {
-            if (subscribedGps == null && GpsRelocalizer.Instance != null)
-            {
-                subscribedGps = GpsRelocalizer.Instance;
-                subscribedGps.OnInitialGpsSnapCompleted += HandleGpsSnap;
-                subscribedGps.OnYawCorrectionAccepted += HandleYawCorrection;
-                subscribedGps.OnMotionWindowRejected += HandleMotionRejected;
-            }
-
             if (subscribedQr == null && QRAnchorRelocalizer.Instance != null)
             {
                 subscribedQr = QRAnchorRelocalizer.Instance;
@@ -232,14 +221,6 @@ namespace CampusNavigation.Diagnostics
 
         private void Unsubscribe()
         {
-            if (subscribedGps != null)
-            {
-                subscribedGps.OnInitialGpsSnapCompleted -= HandleGpsSnap;
-                subscribedGps.OnYawCorrectionAccepted -= HandleYawCorrection;
-                subscribedGps.OnMotionWindowRejected -= HandleMotionRejected;
-                subscribedGps = null;
-            }
-
             if (subscribedQr != null)
             {
                 subscribedQr.OnRelocalizedToAnchor -= HandleQrSnap;
@@ -263,14 +244,6 @@ namespace CampusNavigation.Diagnostics
                 subscribedMap = null;
             }
         }
-
-        private void HandleGpsSnap() => WriteRow("EVENT", "GPS_SNAP", "");
-
-        private void HandleYawCorrection(float fromYaw, float toYaw) =>
-            WriteRow("EVENT", "YAW_CORRECTION",
-                $"from={fromYaw.ToString("F1", Inv)} to={toYaw.ToString("F1", Inv)} delta={Mathf.DeltaAngle(fromYaw, toYaw).ToString("F1", Inv)}");
-
-        private void HandleMotionRejected(string reason) => WriteRow("EVENT", "MOTION_REJECTED", reason);
 
         private void HandleQrSnap(string anchorId) => WriteRow("EVENT", "QR_SNAP", anchorId);
 
@@ -312,24 +285,6 @@ namespace CampusNavigation.Diagnostics
                 Append(eventName);
                 Append(detail);
 
-                // GPS + compass
-                AndroidSensorManager sensors = AndroidSensorManager.Instance;
-                bool gpsRunning = sensors != null && sensors.IsGpsRunning;
-                Append(gpsRunning);
-                if (sensors != null)
-                {
-                    Append(sensors.CurrentLatitude, "F7");
-                    Append(sensors.CurrentLongitude, "F7");
-                    Append(sensors.HorizontalAccuracy, "F1");
-                    Append(sensors.LastFixTimestamp, "F3");
-                    Append(sensors.CurrentHeading, "F1");
-                    Append(sensors.HeadingAccuracy, "F1");
-                }
-                else
-                {
-                    AppendEmpty(6);
-                }
-
                 // AR camera (world space)
                 if (arCameraTransform != null)
                 {
@@ -358,7 +313,7 @@ namespace CampusNavigation.Diagnostics
                     AppendEmpty(4);
                 }
 
-                // Where AR places the user on the map vs where GPS places them (MapRoot local metres)
+                // Where AR places the user on the map (MapRoot local metres)
                 bool hasArMapPos = arCameraTransform != null && mapRoot != null;
                 Vector3 arMapPos = hasArMapPos ? mapRoot.InverseTransformPoint(arCameraTransform.position) : Vector3.zero;
                 if (hasArMapPos)
@@ -371,36 +326,11 @@ namespace CampusNavigation.Diagnostics
                     AppendEmpty(2);
                 }
 
-                CampusMapData map = MapDataManager.Instance != null ? MapDataManager.Instance.CurrentMap : null;
-                bool hasGpsMapPos = gpsRunning && map != null && map.originLatitude != 0;
-                if (hasGpsMapPos)
-                {
-                    Vector3 gpsMapPos = map.GPSToLocal(sensors.CurrentLatitude, sensors.CurrentLongitude);
-                    Append(gpsMapPos.x, "F2");
-                    Append(gpsMapPos.z, "F2");
-                    if (hasArMapPos)
-                    {
-                        float offset = Vector2.Distance(
-                            new Vector2(arMapPos.x, arMapPos.z),
-                            new Vector2(gpsMapPos.x, gpsMapPos.z));
-                        Append(offset, "F2");
-                    }
-                    else
-                    {
-                        AppendEmpty(1);
-                    }
-                }
-                else
-                {
-                    AppendEmpty(3);
-                }
-
                 // AR session
                 Append(ARSession.state.ToString());
                 Append(ARSession.notTrackingReason.ToString());
 
                 // Alignment
-                Append(GpsRelocalizer.Instance != null && GpsRelocalizer.Instance.HasPerformedInitialSnap);
                 QRAnchorRelocalizer qr = QRAnchorRelocalizer.Instance;
                 Append(qr != null && qr.IsRelocalized);
                 Append(qr != null ? qr.ActiveAnchorId : "");

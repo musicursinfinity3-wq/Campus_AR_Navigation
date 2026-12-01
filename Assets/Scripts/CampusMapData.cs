@@ -22,17 +22,18 @@ namespace CampusNavigation.Data
         public string label;            // Human-readable name (e.g. "Science Hall Entrance")
         public NodeType nodeType;       // Classification of the node
         
-        // Local metric coordinates in meters (X = East, Y = Altitude, Z = North)
+        // Position in meters in MapRoot-local space (AR-tracked; +Z = the direction the camera faced
+        // when the map was started). This is the only position the app uses.
         public Vector3 localPosition;
-        
-        // Native hardware GPS coordinates sampled at this location
+
+        // Legacy GPS metadata (GPS was removed 2026-11-10). Kept only so older map files still load;
+        // the app no longer reads or writes these fields.
         public double latitude;
         public double longitude;
         public float altitude;
+        public float horizontalAccuracy;
+        public int sampleCount;
 
-        // GPS Accuracy and Sampling Metadata
-        public float horizontalAccuracy;  // GPS accuracy in meters at recording time
-        public int sampleCount;            // Number of GPS samples averaged
         public long recordedTimestamp;     // Unix timestamp (ms) when node was recorded
 
         // QR Anchor data (populated only if nodeType == NodeType.QRAnchor)
@@ -59,55 +60,13 @@ namespace CampusNavigation.Data
         public string campusName = "Main Campus";
         public long savedTimestamp;     // Unix timestamp (ms) set on every save
         
-        // Origin GPS point that corresponds to local (0, 0, 0)
+        // Legacy GPS origin (GPS was removed 2026-11-10). Kept only so older map files still load; unused.
         public double originLatitude;
         public double originLongitude;
-public float originAltitude;
+        public float originAltitude;
 
         public List<CampusNode> nodes = new List<CampusNode>();
         public List<CampusEdge> edges = new List<CampusEdge>();
-
-        /// <summary>
-        /// Converts GPS (lat, lon) to local metric coordinates (X = East, Z = North in meters)
-        /// relative to this map's origin GPS coordinate.
-        /// </summary>
-        public Vector3 GPSToLocal(double lat, double lon)
-        {
-            return GPSToLocalMeters(lat, lon, originLatitude, originLongitude);
-        }
-
-        /// <summary>
-        /// Converts GPS (lat, lon) to metric coordinates relative to an arbitrary origin using equirectangular projection.
-        /// Accurate to centimeters over campus scales (up to ~10 km).
-        /// </summary>
-        public static Vector3 GPSToLocalMeters(double lat, double lon, double originLat, double originLon)
-        {
-            const double MetersPerDegreeLat = 111132.954;
-            double latRad = originLat * Math.PI / 180.0;
-            double metersPerDegreeLon = 111412.84 * Math.Cos(latRad);
-
-            float east = (float)((lon - originLon) * metersPerDegreeLon);
-            float north = (float)((lat - originLat) * MetersPerDegreeLat);
-
-            return new Vector3(east, 0f, north);
-        }
-
-        /// <summary>
-        /// Calculates great-circle surface distance in meters between two GPS coordinates using Haversine formula.
-        /// </summary>
-        public static float CalculateDistanceMeters(double lat1, double lon1, double lat2, double lon2)
-        {
-            const double R = 6371000.0; // Earth's radius in meters
-            double dLat = (lat2 - lat1) * Math.PI / 180.0;
-            double dLon = (lon2 - lon1) * Math.PI / 180.0;
-
-            double a = Math.Sin(dLat / 2.0) * Math.Sin(dLat / 2.0) +
-                       Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) *
-                       Math.Sin(dLon / 2.0) * Math.Sin(dLon / 2.0);
-
-            double c = 2.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
-            return (float)(R * c);
-        }
 
         /// <summary>
         /// Current QR anchor convention version for wall-mounted image markers.
@@ -197,20 +156,31 @@ public float originAltitude;
         }
 
         /// <summary>
-        /// Calculates true distance in meters between two nodes. Prefers GPS if valid non-zero
-        /// coordinates are present on both nodes, otherwise falls back to 3D localPosition Euclidean distance.
+        /// Distance in meters between two nodes, measured horizontally on their MapRoot-local positions
+        /// (AR-tracked, same frame A* and the AR route use). GPS is not used: its metres of error
+        /// would give edge weights that don't match the drawn path.
         /// </summary>
         public static float CalculateNodeDistance(CampusNode a, CampusNode b)
         {
             if (a == null || b == null) return float.MaxValue;
 
-            if (Math.Abs(a.latitude) > 0.0001 && Math.Abs(b.latitude) > 0.0001 &&
-                Math.Abs(a.longitude) > 0.0001 && Math.Abs(b.longitude) > 0.0001)
-            {
-                return CalculateDistanceMeters(a.latitude, a.longitude, b.latitude, b.longitude);
-            }
+            float dx = a.localPosition.x - b.localPosition.x;
+            float dz = a.localPosition.z - b.localPosition.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
 
-            return Vector3.Distance(a.localPosition, b.localPosition);
+        /// <summary>
+        /// Map format written by the AR-tracked recorder. Maps with an older version (1.x) placed
+        /// walkway nodes from GPS and should be re-recorded.
+        /// </summary>
+        public const string AR_RECORDED_MAP_VERSION = "2.0.0";
+
+        /// <summary>True if node positions in this map were recorded from AR tracking (format 2.x or later).</summary>
+        public static bool IsArRecordedMap(CampusMapData mapData)
+        {
+            if (mapData == null || string.IsNullOrEmpty(mapData.mapVersion)) return false;
+            string major = mapData.mapVersion.Split('.')[0];
+            return int.TryParse(major, out int m) && m >= 2;
         }
     }
-}
+}

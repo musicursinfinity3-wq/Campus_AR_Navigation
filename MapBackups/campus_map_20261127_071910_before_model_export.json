@@ -1,0 +1,356 @@
+{
+    "mapVersion": "3.0.0",
+    "campusName": "Benguet State University",
+    "savedTimestamp": 1795690224252,
+    "originLatitude": 0.0,
+    "originLongitude": 0.0,
+    "originAltitude": 0.0,
+    "nodes": [
+        {
+            "id": "entrance_information_and_communication_technology",
+            "label": "Information and Communication Technology (ICT)",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -46.900001525878909,
+                "y": 0.0,
+                "z": 373.70001220703127
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_bsu_anthurium_hall",
+            "label": "BSU Anthurium Hall",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -20.399999618530275,
+                "y": 0.0,
+                "z": 403.79998779296877
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_bsu_medical_clinic",
+            "label": "BSU Medical Clinic",
+            "nodeType": 2,
+            "localPosition": {
+                "x": 8.050000190734864,
+                "y": 0.0,
+                "z": 430.07000732421877
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_bsu_open_gym",
+            "label": "BSU Open Gym",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -77.9000015258789,
+                "y": 0.0,
+                "z": 664.9000244140625
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_bsu_open_gym_2",
+            "label": "BSU Open Gym",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -57.099998474121097,
+                "y": 0.0,
+                "z": 687.2000122070313
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_bsu_open_gym_3",
+            "label": "BSU Open Gym",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -83.4000015258789,
+                "y": 0.0,
+                "z": 712.4000244140625
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_college_of_agriculture_ca",
+            "label": "College of Agriculture (CA)",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -60.79999923706055,
+                "y": 0.0,
+                "z": 213.4499969482422
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_college_of_engineering_ce",
+            "label": "College of Engineering (CE)",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -87.5,
+                "y": 0.0,
+                "z": 729.7999877929688
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_college_of_teacher_education_cte",
+            "label": "College of Teacher Education (CTE)",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -72.55999755859375,
+                "y": 0.0,
+                "z": 280.6199951171875
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "entrance_bsu_library_and_information_services_inf",
+            "label": "Library",
+            "nodeType": 2,
+            "localPosition": {
+                "x": -58.40999984741211,
+                "y": 0.0,
+                "z": 323.80999755859377
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 0
+        },
+        {
+            "id": "qr_bsu_qr_03",
+            "label": "QR Sign -  Information and Communication Technology (ICT)",
+            "nodeType": 3,
+            "localPosition": {
+                "x": -47.709999084472659,
+                "y": 1.5,
+                "z": 371.3500061035156
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "BSU_QR_03",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 2
+        },
+        {
+            "id": "qr_bsu_qr_04",
+            "label": "QR Sign - BSU Library",
+            "nodeType": 3,
+            "localPosition": {
+                "x": -58.4900016784668,
+                "y": 1.5,
+                "z": 325.1300048828125
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "BSU_QR_04",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "anchorVersion": 2
+        },
+        {
+            "id": "qr_bsu_qr_05",
+            "label": "QR Sign - BSU Medical Clinic",
+            "nodeType": 3,
+            "localPosition": {
+                "x": 9.272934913635254,
+                "y": 1.5,
+                "z": 427.907470703125
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "BSU_QR_05",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": -99.61277770996094,
+                "z": 0.0
+            },
+            "anchorVersion": 2
+        },
+        {
+            "id": "qr_bsu_qr_02",
+            "label": "College of Engineering (CE)",
+            "nodeType": 3,
+            "localPosition": {
+                "x": -87.5357894897461,
+                "y": 1.5,
+                "z": 730.9804077148438
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "BSU_QR_02",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": 170.41397094726563,
+                "z": 0.0
+            },
+            "anchorVersion": 2
+        },
+        {
+            "id": "qr_bsu_qr_01",
+            "label": "QR Sign- Outpost Gate",
+            "nodeType": 3,
+            "localPosition": {
+                "x": -116.0510025024414,
+                "y": 1.5,
+                "z": 371.0
+            },
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "altitude": 0.0,
+            "horizontalAccuracy": 0.0,
+            "sampleCount": 0,
+            "recordedTimestamp": 0,
+            "qrPayload": "BSU_QR_01",
+            "qrFacingEuler": {
+                "x": 0.0,
+                "y": -90.00000762939453,
+                "z": 0.0
+            },
+            "anchorVersion": 2
+        }
+    ],
+    "edges": []
+}
